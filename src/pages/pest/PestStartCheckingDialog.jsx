@@ -17,6 +17,7 @@ import ConfirmDialog from "../../reusable-components/comfirm-dialog/ConfirmDialo
 import "./PestStartCheckingDialog.scss";
 
 const PEST_CHECKLIST_ID = 6;
+const CRITICAL_THRESHOLD = 7;
 
 const formatDateTime = (raw) => {
   if (!raw) return "—";
@@ -59,11 +60,14 @@ const getPeriodStartDate = (period, month, year) => {
   return `${year}-${mm}-${day}`;
 };
 
-const getGrade = (percent) => {
-  if (percent <= 30) return { label: "Low", color: "#7bc67e" };
-  if (percent <= 60) return { label: "Moderate", color: "#4db6ac" };
+const getGrade = (total) => {
+  if (total <= 3) return { label: "Low", color: "#7bc67e" };
+  if (total <= 6) return { label: "Moderate", color: "#4db6ac" };
   return { label: "Critical", color: "#1a237e" };
 };
+
+const getBarWidthPercent = (total) =>
+  Math.min(Math.round((total / CRITICAL_THRESHOLD) * 100), 100);
 
 const buildDraftGrid = (questionnaireData, responses = []) => {
   const pestGrid = {};
@@ -184,14 +188,6 @@ const PestStartCheckingDialog = ({
       const val = pestGrid[`${area.name}__${pestName}`];
       return sum + (val !== "" && val != null ? Number(val) : 0);
     }, 0);
-  };
-
-  const getMaxPossibleScorePerPest = () => inspectionAreas.length * 10;
-
-  const getBarPercent = (totalScore) => {
-    const max = getMaxPossibleScorePerPest();
-    if (max === 0) return 0;
-    return Math.min(Math.round((totalScore / max) * 100), 100);
   };
 
   const getViewPestTotalScore = (pestName) => {
@@ -824,8 +820,7 @@ const PestStartCheckingDialog = ({
                 <div className="pest-sc__section-header">Grading Summary</div>
                 <div className="pest-sc__graph-body">
                   {graphPests.map(({ name, total }) => {
-                    const percent = getBarPercent(total);
-                    const grade = getGrade(percent);
+                    const grade = getGrade(total);
                     return (
                       <div key={name} className="pest-sc__graph-row">
                         <span className="pest-sc__graph-label">{name}</span>
@@ -833,14 +828,12 @@ const PestStartCheckingDialog = ({
                           <div
                             className="pest-sc__graph-bar-fill"
                             style={{
-                              width: `${percent}%`,
+                              width: `${getBarWidthPercent(total)}%`,
                               background: grade.color,
                             }}
                           />
                         </div>
-                        <span className="pest-sc__graph-percent">
-                          {percent}%
-                        </span>
+                        <span className="pest-sc__graph-percent">{total}</span>
                       </div>
                     );
                   })}
@@ -850,21 +843,21 @@ const PestStartCheckingDialog = ({
                         className="pest-sc__legend-dot"
                         style={{ background: "#7bc67e" }}
                       />
-                      Low (0–30%)
+                      Low (0–3 live insect sightings)
                     </span>
                     <span className="pest-sc__legend-item">
                       <span
                         className="pest-sc__legend-dot"
                         style={{ background: "#4db6ac" }}
                       />
-                      Moderate (31–60%)
+                      Moderate (4–6 live insect sightings)
                     </span>
                     <span className="pest-sc__legend-item">
                       <span
                         className="pest-sc__legend-dot"
                         style={{ background: "#1a237e" }}
                       />
-                      Critical (61%+)
+                      Critical (7 or more live insect sightings)
                     </span>
                   </div>
                 </div>

@@ -1,6 +1,6 @@
 import { apiSlice } from "../../../app/apiSlice";
 
-const cobsApi = apiSlice.injectEndpoints({
+export const cobsApi = apiSlice.injectEndpoints({
   overrideExisting: true,
   endpoints: (builder) => ({
     getCobs: builder.query({
@@ -18,6 +18,37 @@ const cobsApi = apiSlice.injectEndpoints({
         body,
       }),
       invalidatesTags: ["Cobs"],
+    }),
+
+    storeCobBatch: builder.mutation({
+      query: (body) => ({
+        url: "/api/responses/batches",
+        method: "POST",
+        body,
+      }),
+    }),
+
+    updateCobBatch: builder.mutation({
+      query: ({ batchNo, body }) => ({
+        url: `/api/responses/batches/${batchNo}`,
+        method: "PATCH",
+        body,
+      }),
+    }),
+
+    uploadResponseImages: builder.mutation({
+      query: ({ responseId, body }) => ({
+        url: `/api/responses/${responseId}/images`,
+        method: "POST",
+        body,
+      }),
+    }),
+
+    submitCobBatch: builder.mutation({
+      query: (batchNo) => ({
+        url: `/api/responses/batches/${batchNo}/submit`,
+        method: "POST",
+      }),
     }),
 
     getQuestionnaire: builder.query({
@@ -59,6 +90,10 @@ const cobsApi = apiSlice.injectEndpoints({
 export const {
   useGetCobsQuery,
   useCreateCobMutation,
+  useStoreCobBatchMutation,
+  useUpdateCobBatchMutation,
+  useUploadResponseImagesMutation,
+  useSubmitCobBatchMutation,
   useGetQuestionnaireQuery,
   useEvaluateResponseMutation,
   useMergeCobsMutation,

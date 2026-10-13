@@ -64,9 +64,28 @@ const isDraftEntry = (entry) => {
   return entry.is_completed === 0 || entry.is_completed === false;
 };
 
+const isSkippedEntry = (entry) => {
+  if (!entry) return false;
+  if (isDraftEntry(entry)) return false;
+  const hasNoBreakdown =
+    !Array.isArray(entry.score_breakdown) || entry.score_breakdown.length === 0;
+  return hasNoBreakdown && entry.score == null;
+};
+
+const isSkippedWeek = (entries) => {
+  if (!Array.isArray(entries) || entries.length === 0) return false;
+  return isSkippedEntry(getLatestEntry(entries));
+};
+
+const getDisplayStatus = (entries) => {
+  if (isSkippedWeek(entries)) return "Skipped";
+  return getWeekStatus(entries);
+};
+
 const hasAcknowledgeableTimeline = (entries) => {
   const hasEntries = Array.isArray(entries) && entries.length > 0;
   if (!hasEntries) return false;
+  if (isSkippedWeek(entries)) return false;
   const statusLower = getWeekStatus(entries)?.toLowerCase();
   return statusLower !== "pending" && statusLower !== "saved as draft";
 };
@@ -74,6 +93,23 @@ const hasAcknowledgeableTimeline = (entries) => {
 const TimelineCell = ({ entries, week, onOpenTimeline }) => {
   const latest = getLatestEntry(entries);
   const canOpen = hasAcknowledgeableTimeline(entries);
+  const skipped = isSkippedWeek(entries);
+
+  if (skipped) {
+    return (
+      <Tooltip title="No timeline for skipped week" placement="top">
+        <span>
+          <IconButton
+            size="small"
+            className="cobs-cm__icon-btn"
+            disabled
+            sx={{ opacity: 0.4 }}>
+            <TimelineIcon sx={{ fontSize: 18 }} />
+          </IconButton>
+        </span>
+      </Tooltip>
+    );
+  }
 
   if (!canOpen) return <span className="cobs-cm__dash">—</span>;
 
@@ -114,8 +150,9 @@ const getDoneOn = (entries) => {
 
 const getRemarks = (entries) => {
   if (!Array.isArray(entries) || entries.length === 0) return "—";
+  const skipped = isSkippedWeek(entries);
   const statusLower = getWeekStatus(entries)?.toLowerCase();
-  if (statusLower !== "merged") return "—";
+  if (statusLower !== "merged" && !skipped) return "—";
   const latest = getLatestEntry(entries);
   const remarks = latest?.remarks ?? null;
   if (!remarks || !String(remarks).trim()) return "—";
@@ -124,6 +161,19 @@ const getRemarks = (entries) => {
 
 const StatusChip = ({ status }) => {
   useChipColors();
+
+  if (status?.toLowerCase() === "skipped") {
+    return (
+      <span
+        className="cobs-cm__chip"
+        style={{
+          background: "#e5e7eb",
+          color: "#4b5563",
+        }}>
+        {status}
+      </span>
+    );
+  }
 
   if (status?.toLowerCase() === "for signature") {
     return (
@@ -198,6 +248,7 @@ const RowActionMenu = ({
   const status = getWeekStatus(entries);
   const statusLower = status?.toLowerCase();
 
+  const isSkipped = isSkippedWeek(entries);
   const isMerged = statusLower === "merged";
   const isForAcknowledgement =
     statusLower === "for acknowledgement" ||
@@ -207,7 +258,7 @@ const RowActionMenu = ({
   const isDraft = latest ? isDraftEntry(latest) : false;
 
   const hasEntries = Array.isArray(entries) && entries.length > 0;
-  const canAct = (hasEntries || isPreviousWeekDone) && !isMerged;
+  const canAct = (hasEntries || isPreviousWeekDone) && !isMerged && !isSkipped;
   const canMerge = canMergeRow && Boolean(mergeTargetLabel);
 
   if (!canAct) return <span className="cobs-cm__dash">—</span>;
@@ -481,7 +532,7 @@ const COBSModal = ({
                           />
                         </td>
                         <td className="cobs-cm__td">
-                          <StatusChip status={getWeekStatus(entries)} />
+                          <StatusChip status={getDisplayStatus(entries)} />
                         </td>
                         <td className="cobs-cm__td cobs-cm__td--remarks">
                           <RemarksCell entries={entries} />
@@ -560,6 +611,7 @@ const COBSModal = ({
       <COBSStartCheckingDialog
         open={Boolean(showChecklistData)}
         onClose={() => setShowChecklistData(null)}
+        onRefetch={onRefetch}
         unitName={showChecklistData?.unitName}
         week={showChecklistData?.week}
         checklistId={showChecklistData?.checklistId}

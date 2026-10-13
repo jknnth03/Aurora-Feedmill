@@ -1,4 +1,5 @@
 import { useState, useRef, useEffect } from "react";
+import { useDispatch } from "react-redux";
 import Dialog from "@mui/material/Dialog";
 import DialogContent from "@mui/material/DialogContent";
 import DialogActions from "@mui/material/DialogActions";
@@ -16,15 +17,23 @@ import CameraAltIcon from "@mui/icons-material/CameraAlt";
 import PhotoLibraryIcon from "@mui/icons-material/PhotoLibrary";
 import TimelineIcon from "@mui/icons-material/Timeline";
 import DoneAllIcon from "@mui/icons-material/DoneAll";
+import DrawIcon from "@mui/icons-material/Draw";
 import {
+  cobsApi,
   useGetQuestionnaireQuery,
-  useCreateCobMutation,
+  useStoreCobBatchMutation,
+  useUpdateCobBatchMutation,
+  useUploadResponseImagesMutation,
+  useSubmitCobBatchMutation,
   useAddAdditionalAttachmentMutation,
+  useEvaluateResponseMutation,
 } from "../../features/api/cobs/cobsApi";
 import COBSImagePreviewDialog from "./COBSImagePreviewDialog";
 import COBSAcknowledgementTimelineDialog from "./COBSAcknowledgementTimelineDialog";
+import COBSSignatureDialog from "./COBSSignatureDialog";
 import ConfirmDialog from "../../reusable-components/comfirm-dialog/ConfirmDialog";
 import { getWeekDateRange } from "./cobsWeekUtils";
+
 import "./COBSStartCheckingDialog.scss";
 
 const SCORE_OPTIONS = [
@@ -39,6 +48,11 @@ const TEMPORAL_AUDIT_OPTIONS = [
   "Post-operation",
 ];
 
+const UPLOAD_CONCURRENCY = 3;
+const UPLOAD_ATTEMPTS = 3;
+const MAX_IMAGE_EDGE = 1600;
+const IMAGE_QUALITY = 0.8;
+
 const getKey = (categoryName, itemName, itemIndex, subItemIndex) =>
   `${categoryName}__${itemName}__${itemIndex}__${subItemIndex}`;
 
@@ -52,6 +66,7 @@ const getCategoryKeys = (category) => {
       keys.push(getKey(category.name, item.name, itemIdx, subIdx));
     });
   });
+
   return keys;
 };
 
@@ -97,6 +112,54 @@ const getAttachmentFilename = (url, i) => {
   );
 };
 
+const compressImage = async (file) => {
+  if (!file.type?.startsWith("image/")) return file;
+  try {
+    const bitmap = await createImageBitmap(file);
+    const scale = Math.min(
+      1,
+      MAX_IMAGE_EDGE / Math.max(bitmap.width, bitmap.height),
+    );
+    const canvas = document.createElement("canvas");
+    canvas.width = Math.round(bitmap.width * scale);
+    canvas.height = Math.round(bitmap.height * scale);
+    canvas
+      .getContext("2d")
+      .drawImage(bitmap, 0, 0, canvas.width, canvas.height);
+    bitmap.close?.();
+    const blob = await new Promise((resolve) =>
+      canvas.toBlob(resolve, "image/jpeg", IMAGE_QUALITY),
+    );
+    if (!blob) return file;
+    const uniqueName =
+      typeof crypto !== "undefined" && crypto.randomUUID
+        ? crypto.randomUUID()
+        : `${Date.now()}-${Math.random().toString(36).slice(2, 10)}`;
+    return new File([blob], `${uniqueName}.jpg`, { type: "image/jpeg" });
+  } catch {
+    return file;
+  }
+};
+
+const runPool = async (jobs, limit) => {
+  let cursor = 0;
+  let failed = false;
+  const worker = async () => {
+    while (!failed && cursor < jobs.length) {
+      const job = jobs[cursor++];
+      try {
+        await job();
+      } catch (err) {
+        failed = true;
+        throw err;
+      }
+    }
+  };
+  await Promise.all(
+    Array.from({ length: Math.min(limit, jobs.length) }, () => worker()),
+  );
+};
+
 const buildResponseMap = (responses = []) => {
   const map = {};
   responses.forEach(({ response, images }) => {
@@ -105,6 +168,7 @@ const buildResponseMap = (responses = []) => {
     const key = `${response.checklist}__${response.item}__${subKey}`;
     map[key] = { ...response, images: images ?? [] };
   });
+
   return map;
 };
 
@@ -225,6 +289,7 @@ const COBSStartCheckingDialog = ({
   open,
   onClose,
   onSuccess,
+  onRefetch,
   unitName,
   week,
   month,
@@ -233,6 +298,7 @@ const COBSStartCheckingDialog = ({
   unitId,
   approverId,
   viewMode = false,
+
   continueMode = false,
   updateMode = false,
   batchEntry = null,
@@ -253,6 +319,10 @@ const COBSStartCheckingDialog = ({
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [confirmOpen, setConfirmOpen] = useState(false);
   const [timelineOpen, setTimelineOpen] = useState(false);
+  const [signatureOpen, setSignatureOpen] = useState(false);
+  const [localSignatureUrl, setLocalSignatureUrl] = useState(null);
+  const [localSignatoryName, setLocalSignatoryName] = useState(null);
+  const [uploadProgress, setUploadProgress] = useState(null);
   const [previewState, setPreviewState] = useState({
     open: false,
     images: [],
@@ -263,15 +333,28 @@ const COBSStartCheckingDialog = ({
   const galleryInputRefs = useRef({});
   const intervalRef = useRef(null);
   const firstErrorRef = useRef(null);
+  const savedBatchNoRef = useRef(null);
+
+  const uploadedKeysRef = useRef(new Set());
+
+  const dispatch = useDispatch();
 
   const isReadOnlyFields = viewMode || updateMode;
 
   const { data, isFetching } = useGetQuestionnaireQuery(checklistId, {
     skip: !open,
   });
-  const [createCob, { isLoading }] = useCreateCobMutation();
+  const [storeCobBatch, { isLoading: isStoring }] = useStoreCobBatchMutation();
+  const [updateCobBatch, { isLoading: isPatching }] =
+    useUpdateCobBatchMutation();
+  const [uploadResponseImages] = useUploadResponseImagesMutation();
+  const [submitCobBatch, { isLoading: isFinalizing }] =
+    useSubmitCobBatchMutation();
   const [addAdditionalAttachment, { isLoading: isUpdating }] =
     useAddAdditionalAttachmentMutation();
+  const [evaluateResponse, { isLoading: isSigning }] =
+    useEvaluateResponseMutation();
+  const isLoading = isStoring || isPatching || isFinalizing;
 
   const questionnaireData = data?.data;
   const responseMap = isReadOnlyFields
@@ -286,10 +369,48 @@ const COBSStartCheckingDialog = ({
   const preparedName = batchEntry?.user ?? null;
   const preparedSignature = batchEntry?.user_signatory ?? null;
   const signatory1 = batchEntry?.signatory_1 ?? null;
+
   const signatory2 = batchEntry?.signatory_2 ?? null;
   const signatory3 = batchEntry?.signatory_3 ?? null;
+
+  const acknowledgedImage =
+    localSignatureUrl ?? signatory1?.evaluate_image ?? null;
+  const acknowledgedName = localSignatoryName ?? signatory1?.name ?? null;
+  const hasAcknowledged = Boolean(acknowledgedImage);
+
   const hasSignatories =
-    preparedSignature || signatory1 || signatory2 || signatory3;
+    preparedSignature ||
+    signatory1 ||
+    hasAcknowledged ||
+    signatory2 ||
+    signatory3;
+
+  const isEntryCompleted =
+    batchEntry?.is_completed === 1 || batchEntry?.is_completed === true;
+  const hasScoreBreakdown =
+    Array.isArray(batchEntry?.score_breakdown) &&
+    batchEntry.score_breakdown.length > 0;
+  const canAddSignature =
+    viewMode &&
+    Boolean(batchEntry) &&
+    isEntryCompleted &&
+    hasScoreBreakdown &&
+    !hasAcknowledged;
+
+  const getBusyLabel = (idleLabel, busyLabel) => {
+    if (uploadProgress) {
+      return `Uploading ${uploadProgress.done}/${uploadProgress.total}...`;
+    }
+    return isLoading || isSubmitting ? busyLabel : idleLabel;
+  };
+
+  useEffect(() => {
+    if (!open) {
+      setLocalSignatureUrl(null);
+      setLocalSignatoryName(null);
+      setSignatureOpen(false);
+    }
+  }, [open]);
 
   useEffect(() => {
     if (viewMode || updateMode) return;
@@ -297,6 +418,9 @@ const COBSStartCheckingDialog = ({
       clearInterval(intervalRef.current);
       return;
     }
+
+    savedBatchNoRef.current = null;
+    uploadedKeysRef.current = new Set();
 
     setStartTime(getNow());
     setEndTime(getNow());
@@ -308,6 +432,7 @@ const COBSStartCheckingDialog = ({
         : "";
       setStartAt(rawDate);
       setTemporalAudit(batchEntry.temporal_audit ?? "");
+
       setGoodPoints(batchEntry.good_points ?? "");
       setOthersRemarks(batchEntry.remarks ?? "");
     } else {
@@ -340,6 +465,7 @@ const COBSStartCheckingDialog = ({
         existingImages: draftImages,
       } = buildDraftAnswers(questionnaireData, batchEntry.responses ?? []);
       setAnswers(draftAnswers);
+
       setRemarks(draftRemarks);
       setExistingImages(draftImages);
       setImages({});
@@ -404,6 +530,7 @@ const COBSStartCheckingDialog = ({
 
   const handleCameraCapture = (key, files) => {
     if (!files || files.length === 0) return;
+
     setImages((prev) => ({
       ...prev,
       [key]: [...(prev[key] ?? []), ...Array.from(files)],
@@ -441,53 +568,41 @@ const COBSStartCheckingDialog = ({
     setPreviewState({ open: true, images: imgs, index: idx });
   const closePreview = () => setPreviewState((p) => ({ ...p, open: false }));
 
-  const buildFormData = (isCompleted) => {
-    const formData = new FormData();
-    formData.append("checklist_id", checklistId);
-    formData.append("unit_id", unitId ?? "");
-    formData.append("approver_id", approverId ?? "");
-    formData.append("is_completed", isCompleted);
-    formData.append("good_points", goodPoints);
-    formData.append("temporal_audit", temporalAudit);
-    formData.append("remarks", othersRemarks);
-    formData.append("start_at", startAt);
-    formData.append(
-      "batch_no",
-      continueMode ? (batchEntry?.batch_no ?? "") : "",
-    );
-
-    let responseIndex = 0;
+  const buildBatchPayload = () => {
     const keyToIndex = {};
+    const rows = [];
 
     questionnaireData?.items?.forEach((category) => {
       category.items?.forEach((item, itemIdx) => {
         item.sub_items?.forEach((subItem, subIdx) => {
           const key = getKey(category.name, item.name, itemIdx, subIdx);
-          formData.append(
-            `response[${responseIndex}]`,
-            JSON.stringify({
+          keyToIndex[key] = rows.length;
+          rows.push({
+            response: {
               checklist: category.name,
               item: item.name,
               sub_item: subItem.name,
               score: answers[key] ?? 0,
               remarks: remarks[key] ?? "",
-            }),
-          );
-          keyToIndex[key] = responseIndex;
-          responseIndex++;
+            },
+          });
         });
       });
     });
 
-    Object.entries(images).forEach(([key, fileArr]) => {
-      const idx = keyToIndex[key];
-      if (idx === undefined) return;
-      fileArr.forEach((file, fileIdx) => {
-        formData.append(`image[${idx}][${fileIdx}]`, file);
-      });
-    });
+    const payload = {
+      checklist_id: checklistId,
+      unit_id: unitId ?? null,
+      approver_id: approverId ?? null,
+      good_points: goodPoints,
 
-    return formData;
+      temporal_audit: temporalAudit,
+      remarks: othersRemarks,
+      start_at: startAt,
+      responses: rows,
+    };
+
+    return { payload, keyToIndex };
   };
 
   const buildUpdateFormData = (responseId, files) => {
@@ -499,11 +614,87 @@ const COBSStartCheckingDialog = ({
     return formData;
   };
 
+  const uploadRowImages = async (responseId, files) => {
+    const form = new FormData();
+    for (const file of files) {
+      form.append("image[]", await compressImage(file));
+    }
+
+    for (let attempt = 1; ; attempt++) {
+      try {
+        return await uploadResponseImages({ responseId, body: form }).unwrap();
+      } catch (err) {
+        const status = err?.status;
+        const isClientError = typeof status === "number" && status < 500;
+        if (attempt >= UPLOAD_ATTEMPTS || isClientError) throw err;
+      }
+    }
+  };
+
   const performSubmit = async (isCompleted) => {
     setIsSubmitting(true);
+    setErrors({});
     try {
-      const result = await createCob(buildFormData(isCompleted)).unwrap();
-      onSuccess?.(result);
+      const { payload, keyToIndex } = buildBatchPayload();
+      const existingBatchNo =
+        savedBatchNoRef.current ??
+        (continueMode ? (batchEntry?.batch_no ?? null) : null);
+
+      const saved = existingBatchNo
+        ? await updateCobBatch({
+            batchNo: existingBatchNo,
+            body: payload,
+          }).unwrap()
+        : await storeCobBatch(payload).unwrap();
+
+      const batchNo = saved?.data?.batch_no ?? existingBatchNo;
+      savedBatchNoRef.current = batchNo;
+
+      const idByIndex = {};
+      (saved?.data?.responses ?? []).forEach(({ index, id }) => {
+        idByIndex[index] = id;
+      });
+
+      const pendingUploads = Object.entries(images)
+        .filter(
+          ([key, fileArr]) =>
+            Array.isArray(fileArr) &&
+            fileArr.length > 0 &&
+            keyToIndex[key] !== undefined &&
+            !uploadedKeysRef.current.has(key),
+        )
+        .map(([key, fileArr]) => ({
+          key,
+          files: fileArr,
+          responseId: idByIndex[keyToIndex[key]],
+        }));
+
+      if (pendingUploads.some((u) => u.responseId === undefined)) {
+        throw {
+          data: {
+            message: "Unable to match uploaded photos to saved responses.",
+          },
+        };
+      }
+
+      if (pendingUploads.length > 0) {
+        let done = 0;
+        setUploadProgress({ done, total: pendingUploads.length });
+        const jobs = pendingUploads.map((u) => async () => {
+          await uploadRowImages(u.responseId, u.files);
+          uploadedKeysRef.current.add(u.key);
+          done += 1;
+          setUploadProgress({ done, total: pendingUploads.length });
+        });
+        await runPool(jobs, UPLOAD_CONCURRENCY);
+      }
+
+      if (isCompleted) {
+        await submitCobBatch(batchNo).unwrap();
+      }
+
+      dispatch(cobsApi.util.invalidateTags(["Cobs"]));
+      onSuccess?.(saved);
       setConfirmOpen(false);
       window.__snackbar__?.enqueueSnackbar(
         isCompleted
@@ -512,14 +703,14 @@ const COBSStartCheckingDialog = ({
         { variant: "success" },
       );
       handleClose();
-    } catch {
-      setErrors({ _submit: "Something went wrong. Please try again." });
+    } catch (err) {
+      const message =
+        err?.data?.message ?? "Something went wrong. Please try again.";
+      setErrors({ _submit: message });
       setConfirmOpen(false);
-      window.__snackbar__?.enqueueSnackbar(
-        "Something went wrong. Please try again.",
-        { variant: "error" },
-      );
+      window.__snackbar__?.enqueueSnackbar(message, { variant: "error" });
     } finally {
+      setUploadProgress(null);
       setIsSubmitting(false);
     }
   };
@@ -533,6 +724,7 @@ const COBSStartCheckingDialog = ({
         remarks,
         startAt,
         temporalAudit,
+
         goodPoints,
         othersRemarks,
         questionnaireData,
@@ -602,7 +794,61 @@ const COBSStartCheckingDialog = ({
     }
   };
 
+  const handleSignatureSubmit = async ({
+    dataUrl,
+    blob,
+    selectedEvaluator,
+    selectedApprover,
+    selectedAssessor,
+  }) => {
+    setLocalSignatureUrl(dataUrl);
+    setLocalSignatoryName(selectedEvaluator?.full_name ?? "");
+
+    const formData = new FormData();
+    formData.append("batch_no", batchEntry?.batch_no ?? "");
+    formData.append("evaluator_id", selectedEvaluator?.id ?? "");
+    formData.append("approver_id", selectedApprover?.id ?? "");
+    formData.append("assessor_id", selectedAssessor?.id ?? "");
+    formData.append(
+      "evaluate[0]",
+      JSON.stringify({
+        id: selectedEvaluator?.id ?? "",
+        name: selectedEvaluator?.full_name ?? "",
+      }),
+    );
+    formData.append("evaluate_image[0]", blob, "signature.png");
+
+    try {
+      const result = await evaluateResponse(formData).unwrap();
+      const returnedUrl =
+        result?.signature_url ??
+        result?.evaluate_image?.[0] ??
+        result?.image_url ??
+        null;
+      if (returnedUrl) {
+        setLocalSignatureUrl(returnedUrl);
+      }
+      window.__snackbar__?.enqueueSnackbar(
+        "You successfully submitted your signature!",
+        { variant: "success" },
+      );
+      onRefetch?.();
+    } catch (err) {
+      console.error("[COBSStartCheckingDialog] evaluateResponse ERROR", err);
+      setLocalSignatureUrl(null);
+      setLocalSignatoryName(null);
+      window.__snackbar__?.enqueueSnackbar(
+        "Something went wrong. Please try again.",
+        { variant: "error" },
+      );
+    } finally {
+      setSignatureOpen(false);
+    }
+  };
+
   const handleClose = () => {
+    savedBatchNoRef.current = null;
+    uploadedKeysRef.current = new Set();
     if (!viewMode) {
       setAnswers({});
       setRemarks({});
@@ -669,6 +915,7 @@ const COBSStartCheckingDialog = ({
         open={open}
         onClose={(_, reason) => {
           if (!viewMode && reason === "backdropClick") return;
+          if (isSubmitting || isSigning) return;
           handleClose();
         }}
         disableEscapeKeyDown={!viewMode}
@@ -697,6 +944,7 @@ const COBSStartCheckingDialog = ({
             <IconButton
               size="small"
               className="cobs-sc__close"
+              disabled={isSubmitting || isSigning}
               onClick={handleClose}>
               <CloseIcon fontSize="small" />
             </IconButton>
@@ -881,6 +1129,7 @@ const COBSStartCheckingDialog = ({
                             const scoreError = errors[`score__${editKey}`];
                             const remarksError = errors[`remarks__${editKey}`];
                             const rowHasError = !!(scoreError || remarksError);
+
                             const currentScore = answers[editKey];
                             const isScore100 = currentScore === 100;
 
@@ -977,6 +1226,7 @@ const COBSStartCheckingDialog = ({
                                         ? "cobs-sc__textarea--error"
                                         : "",
                                     ]
+
                                       .filter(Boolean)
                                       .join(" ")}
                                   />
@@ -1441,15 +1691,15 @@ const COBSStartCheckingDialog = ({
                       )}
                     </div>
                   )}
-                  {signatory1 && (
+                  {(signatory1 || hasAcknowledged) && (
                     <div className="cobs-sc__signatory-item">
                       <span className="cobs-sc__signatory-label">
                         Acknowledged by:
                       </span>
-                      {signatory1.evaluate_image ? (
+                      {acknowledgedImage ? (
                         <div className="cobs-sc__signatory-img-box">
                           <img
-                            src={signatory1.evaluate_image}
+                            src={acknowledgedImage}
                             alt="acknowledged-by"
                             className="cobs-sc__signatory-img"
                           />
@@ -1457,9 +1707,10 @@ const COBSStartCheckingDialog = ({
                       ) : (
                         <div className="cobs-sc__signatory-img-box cobs-sc__signatory-img-box--empty" />
                       )}
-                      {signatory1.name && (
+
+                      {acknowledgedName && (
                         <span className="cobs-sc__signatory-name">
-                          {signatory1.name}
+                          {acknowledgedName}
                         </span>
                       )}
                     </div>
@@ -1518,12 +1769,29 @@ const COBSStartCheckingDialog = ({
 
         <DialogActions className="cobs-sc__footer">
           {viewMode ? (
-            <Button
-              variant="text"
-              onClick={handleClose}
-              className="cobs-sc__btn-close">
-              CLOSE
-            </Button>
+            <>
+              <div className="cobs-sc__footer-left">
+                {canAddSignature && (
+                  <Button
+                    variant="contained"
+                    startIcon={<DrawIcon sx={{ fontSize: 16 }} />}
+                    onClick={() => setSignatureOpen(true)}
+                    disabled={isSigning}
+                    className="cobs-sc__btn-submit">
+                    {isSigning ? "Saving..." : "Add Signature"}
+                  </Button>
+                )}
+              </div>
+              <div className="cobs-sc__footer-right">
+                <Button
+                  variant="text"
+                  onClick={handleClose}
+                  disabled={isSigning}
+                  className="cobs-sc__btn-close">
+                  CLOSE
+                </Button>
+              </div>
+            </>
           ) : updateMode ? (
             <>
               <div className="cobs-sc__footer-left">
@@ -1557,8 +1825,9 @@ const COBSStartCheckingDialog = ({
                 {errorCount > 0 && (
                   <span className="cobs-sc__error-summary">
                     <ErrorOutlineIcon sx={{ fontSize: 13 }} />
-                    {errorCount} field{errorCount > 1 ? "s" : ""} need
-                    {errorCount === 1 ? "s" : ""} attention
+                    {errors._submit
+                      ? errors._submit
+                      : `${errorCount} field${errorCount > 1 ? "s" : ""} need${errorCount === 1 ? "s" : ""} attention`}
                   </span>
                 )}
               </div>
@@ -1575,14 +1844,14 @@ const COBSStartCheckingDialog = ({
                   onClick={() => handleSubmit(0)}
                   disabled={isLoading || isSubmitting}
                   className="cobs-sc__btn-draft">
-                  {isLoading || isSubmitting ? "Saving..." : "SAVE AS DRAFT"}
+                  {getBusyLabel("SAVE AS DRAFT", "Saving...")}
                 </Button>
                 <Button
                   variant="contained"
                   onClick={() => handleSubmit(1)}
                   disabled={isLoading || isSubmitting}
                   className="cobs-sc__btn-submit">
-                  {isLoading || isSubmitting ? "Submitting..." : "SUBMIT"}
+                  {getBusyLabel("SUBMIT", "Submitting...")}
                 </Button>
               </div>
             </>
@@ -1595,6 +1864,13 @@ const COBSStartCheckingDialog = ({
         onClose={closePreview}
         images={previewState.images}
         initialIndex={previewState.index}
+      />
+
+      <COBSSignatureDialog
+        open={signatureOpen}
+        onClose={() => setSignatureOpen(false)}
+        onSubmit={handleSignatureSubmit}
+        isSubmitting={isSigning}
       />
 
       <COBSAcknowledgementTimelineDialog

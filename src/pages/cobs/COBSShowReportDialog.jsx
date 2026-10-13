@@ -265,6 +265,21 @@ const COBSShowReportDialog = ({ open, onClose, reportData, onRefetch }) => {
 
         <DialogContent className="cobs-sr__content">
           <div className="cobs-sr__body">
+            {!hasSignature && (
+              <div className="cobs-sr__section-card">
+                <p className="cobs-sr__section-label">Acknowledge by</p>
+                <div className="cobs-sr__section-body">
+                  <button
+                    className="cobs-sr__btn-add-signature"
+                    onClick={() => setSignatureOpen(true)}
+                    disabled={isSubmitting}>
+                    <DrawIcon style={{ fontSize: 16 }} />
+                    {isSubmitting ? "Saving..." : "Add Signature"}
+                  </button>
+                </div>
+              </div>
+            )}
+
             <div className="cobs-sr__details-card">
               <p className="cobs-sr__details-title">Details</p>
               <div className="cobs-sr__details-grid">
@@ -419,21 +434,6 @@ const COBSShowReportDialog = ({ open, onClose, reportData, onRefetch }) => {
                 </div>
               </div>
             </div>
-
-            {!hasSignature && (
-              <div className="cobs-sr__section-card">
-                <p className="cobs-sr__section-label">Acknowledge by</p>
-                <div className="cobs-sr__section-body">
-                  <button
-                    className="cobs-sr__btn-add-signature"
-                    onClick={() => setSignatureOpen(true)}
-                    disabled={isSubmitting}>
-                    <DrawIcon style={{ fontSize: 16 }} />
-                    {isSubmitting ? "Saving..." : "Add Signature"}
-                  </button>
-                </div>
-              </div>
-            )}
           </div>
 
           {hasSignatories && (

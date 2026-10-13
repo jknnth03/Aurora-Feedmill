@@ -73,9 +73,36 @@ const getLatestEntry = (entries) => {
   return entries.reduce((a, b) => (b.batch_no > a.batch_no ? b : a));
 };
 
+const isSkippedEntry = (entry) => {
+  if (!entry) return false;
+  const isDraft = entry.is_completed === 0 || entry.is_completed === false;
+  if (isDraft) return false;
+  const hasNoBreakdown =
+    !Array.isArray(entry.score_breakdown) || entry.score_breakdown.length === 0;
+  return hasNoBreakdown && entry.score == null;
+};
+
+const isSkippedWeek = (entries) => {
+  if (!Array.isArray(entries) || entries.length === 0) return false;
+  return isSkippedEntry(getLatestEntry(entries));
+};
+
+const getDisplayStatus = (entries) => {
+  if (isSkippedWeek(entries)) return "Skipped";
+  return getWeekStatus(entries);
+};
+
+const getSkipRemarks = (entries) => {
+  if (!isSkippedWeek(entries)) return null;
+  const remarks = getLatestEntry(entries)?.remarks;
+  if (!remarks || !String(remarks).trim()) return null;
+  return remarks;
+};
+
 const hasAcknowledgeableTimeline = (entries) => {
   const hasEntries = Array.isArray(entries) && entries.length > 0;
   if (!hasEntries) return false;
+  if (isSkippedWeek(entries)) return false;
   const statusLower = getWeekStatus(entries)?.toLowerCase();
   return statusLower !== "pending" && statusLower !== "saved as draft";
 };
@@ -83,6 +110,23 @@ const hasAcknowledgeableTimeline = (entries) => {
 const TimelineCell = ({ entries, week, onOpenTimeline }) => {
   const latest = getLatestEntry(entries);
   const canOpen = hasAcknowledgeableTimeline(entries);
+  const skipped = isSkippedWeek(entries);
+
+  if (skipped) {
+    return (
+      <Tooltip title="No timeline for skipped week" placement="top">
+        <span>
+          <IconButton
+            size="small"
+            className="cobs-cm__icon-btn"
+            disabled
+            sx={{ opacity: 0.4 }}>
+            <TimelineIcon sx={{ fontSize: 18 }} />
+          </IconButton>
+        </span>
+      </Tooltip>
+    );
+  }
 
   if (!canOpen) return <span className="cobs-cm__dash">—</span>;
 
@@ -121,8 +165,27 @@ const getDoneOn = (entries) => {
   });
 };
 
-const StatusChip = ({ status }) => {
+const StatusChip = ({ status, remarks }) => {
   useChipColors();
+
+  if (status?.toLowerCase() === "skipped") {
+    const chip = (
+      <span
+        className="cobs-cm__chip"
+        style={{
+          background: "#e5e7eb",
+          color: "#4b5563",
+        }}>
+        {status}
+      </span>
+    );
+    if (!remarks) return chip;
+    return (
+      <Tooltip title={remarks} placement="top">
+        {chip}
+      </Tooltip>
+    );
+  }
 
   if (status?.toLowerCase() === "for signature") {
     return (
@@ -170,11 +233,13 @@ const RowActionMenu = ({
   const statusLower = status?.toLowerCase();
 
   const hasEntries = Array.isArray(entries) && entries.length > 0;
+  const isSkipped = isSkippedWeek(entries);
   const canShowReport =
     statusLower === "for acknowledgement" ||
     statusLower === "for signature" ||
     statusLower === "done";
-  const canShowChecklist = hasEntries && statusLower !== "pending";
+  const canShowChecklist =
+    hasEntries && statusLower !== "pending" && !isSkipped;
 
   if (!canShowChecklist) return <span className="cobs-cm__dash">—</span>;
 
@@ -351,7 +416,10 @@ const COBSMonitoringModal = ({
                         />
                       </td>
                       <td className="cobs-cm__td">
-                        <StatusChip status={getWeekStatus(entries)} />
+                        <StatusChip
+                          status={getDisplayStatus(entries)}
+                          remarks={getSkipRemarks(entries)}
+                        />
                       </td>
                       <td className="cobs-cm__td cobs-cm__td--actions">
                         <RowActionMenu
