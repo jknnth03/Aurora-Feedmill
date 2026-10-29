@@ -37,23 +37,10 @@ const cobsApproval = apiSlice.injectEndpoints({
     }),
 
     approveCobApproval: builder.mutation({
-      query: ({
-        batch_no,
-        approver_id,
-        assessor_id,
-        approvers = [],
-        signatureFile,
-      }) => {
+      query: ({ batch_no, approver_name, signatureFile }) => {
         const formData = new FormData();
         formData.append("batch_no", String(batch_no));
-        formData.append("approver_id", String(approver_id));
-        formData.append("section", "cobs");
-        if (assessor_id) {
-          formData.append("assessor_id", String(assessor_id));
-        }
-        approvers.forEach((approver, i) => {
-          formData.append(`approve[${i}]`, JSON.stringify(approver));
-        });
+        formData.append("approve[0]", approver_name ?? "");
         if (signatureFile) {
           formData.append(
             "approve_image[0]",
@@ -69,6 +56,21 @@ const cobsApproval = apiSlice.injectEndpoints({
       },
       invalidatesTags: ["Approvals", "ApprovalsStatusCount"],
     }),
+
+    rejectCobApproval: builder.mutation({
+      query: ({ batch_no, approver_id, assessor_id, remarks = "" }) => ({
+        url: "/api/approvals/reject",
+        method: "POST",
+        body: {
+          batch_no,
+          approver_id,
+          section: "cobs",
+          ...(assessor_id ? { assessor_id } : {}),
+          remarks,
+        },
+      }),
+      invalidatesTags: ["Approvals", "ApprovalsStatusCount"],
+    }),
   }),
 });
 
@@ -78,4 +80,5 @@ export const {
   useGetCobApprovalQuestionnaireQuery,
   useGetCobApprovalsQuery,
   useApproveCobApprovalMutation,
+  useRejectCobApprovalMutation,
 } = cobsApproval;

@@ -1,12 +1,17 @@
+import { useState } from "react";
 import Dialog from "@mui/material/Dialog";
 import DialogContent from "@mui/material/DialogContent";
 import DialogActions from "@mui/material/DialogActions";
 import IconButton from "@mui/material/IconButton";
 import Button from "@mui/material/Button";
+import Tooltip from "@mui/material/Tooltip";
 import Skeleton from "@mui/material/Skeleton";
 import CloseIcon from "@mui/icons-material/Close";
 import ChecklistIcon from "@mui/icons-material/Checklist";
+import VisibilityIcon from "@mui/icons-material/Visibility";
 import { useGetBirdsQuestionnaireTemplateQuery } from "../../../features/api/birds/birdsApi";
+// NOTE: adjust this path depending on where COBSImagePreviewDialog lives
+import COBSImagePreviewDialog from "../../cobs/COBSImagePreviewDialog";
 import "../../birds/BirdsStartCheckingDialog.scss";
 
 const getLevelColorClass = (levelName) => {
@@ -16,6 +21,13 @@ const getLevelColorClass = (levelName) => {
   if (lower === "average") return "birds-sc__radio-box--average";
   if (lower === "moderate") return "birds-sc__radio-box--moderate";
   return "";
+};
+
+const getAttachmentFilename = (url, i) => {
+  if (!url) return `photo-${i + 1}`;
+  return (
+    decodeURIComponent(url.split("/").pop().split("?")[0]) || `photo-${i + 1}`
+  );
 };
 
 const skeletonSx = {
@@ -37,6 +49,12 @@ const BIRDSMonitoringStartCheckingDialog = ({
   checklistId,
   batchEntry = null,
 }) => {
+  const [previewState, setPreviewState] = useState({
+    open: false,
+    images: [],
+    index: 0,
+  });
+
   const { data, isFetching } = useGetBirdsQuestionnaireTemplateQuery(
     checklistId,
     { skip: !open || !checklistId },
@@ -55,6 +73,10 @@ const BIRDSMonitoringStartCheckingDialog = ({
   const signatory2 = batchEntry?.signatory_2 ?? null;
   const signatory3 = batchEntry?.signatory_3 ?? null;
   const hasSignatories = preparedSignature || signatory2 || signatory3;
+
+  const openPreview = (imgs, idx) =>
+    setPreviewState({ open: true, images: imgs, index: idx });
+  const closePreview = () => setPreviewState((p) => ({ ...p, open: false }));
 
   const getViewInfestation = (areaName) => {
     if (!batchEntry?.responses) return null;
@@ -96,6 +118,17 @@ const BIRDSMonitoringStartCheckingDialog = ({
       }
     }
     return "";
+  };
+
+  const getViewImages = (areaName) => {
+    if (!batchEntry?.responses) return [];
+    for (const r of batchEntry.responses) {
+      const raw = r?.response ?? r;
+      if (raw?.inspection_area === areaName) {
+        return r?.images ?? raw?.images ?? [];
+      }
+    }
+    return [];
   };
 
   const renderSkeleton = () => (
@@ -208,6 +241,9 @@ const BIRDSMonitoringStartCheckingDialog = ({
                       <th className="birds-sc__th birds-sc__th--group">
                         Identify Entry Points
                       </th>
+                      <th className="birds-sc__th birds-sc__th--group">
+                        Attachment
+                      </th>
                     </tr>
                     <tr className="birds-sc__thead-row birds-sc__thead-row--sub">
                       <th className="birds-sc__th birds-sc__th--area-placeholder" />
@@ -223,6 +259,7 @@ const BIRDSMonitoringStartCheckingDialog = ({
                       <th className="birds-sc__th birds-sc__th--col birds-sc__th--wide" />
                       <th className="birds-sc__th birds-sc__th--col birds-sc__th--wide" />
                       <th className="birds-sc__th birds-sc__th--col birds-sc__th--wide" />
+                      <th className="birds-sc__th birds-sc__th--col birds-sc__th--wide" />
                     </tr>
                   </thead>
                   <tbody>
@@ -231,6 +268,7 @@ const BIRDSMonitoringStartCheckingDialog = ({
                       const currentTreatment = getViewTreatment(area.name);
                       const currentEntry = getViewEntryPoints(area.name);
                       const currentWastage = getViewWastage(area.name);
+                      const viewImages = getViewImages(area.name);
 
                       return (
                         <tr key={area.name} className="birds-sc__tr">
@@ -274,6 +312,37 @@ const BIRDSMonitoringStartCheckingDialog = ({
                             <span className="birds-sc__text-display">
                               {currentEntry || "—"}
                             </span>
+                          </td>
+                          <td className="birds-sc__td birds-sc__td--attachment">
+                            {viewImages.length > 0 ? (
+                              <div className="birds-sc__attach-file-list">
+                                {viewImages.map((url, i) => (
+                                  <div
+                                    key={i}
+                                    className="birds-sc__attach-file-row">
+                                    <Tooltip
+                                      title={getAttachmentFilename(url, i)}
+                                      placement="top">
+                                      <span className="birds-sc__attach-file-name">
+                                        {getAttachmentFilename(url, i)}
+                                      </span>
+                                    </Tooltip>
+                                    <Tooltip title="View photo" placement="top">
+                                      <IconButton
+                                        size="small"
+                                        className="birds-sc__attach-eye"
+                                        onClick={() =>
+                                          openPreview(viewImages, i)
+                                        }>
+                                        <VisibilityIcon sx={{ fontSize: 13 }} />
+                                      </IconButton>
+                                    </Tooltip>
+                                  </div>
+                                ))}
+                              </div>
+                            ) : (
+                              <span className="birds-sc__no-attach">—</span>
+                            )}
                           </td>
                         </tr>
                       );
@@ -390,6 +459,13 @@ const BIRDSMonitoringStartCheckingDialog = ({
           CLOSE
         </Button>
       </DialogActions>
+
+      <COBSImagePreviewDialog
+        open={previewState.open}
+        onClose={closePreview}
+        images={previewState.images}
+        initialIndex={previewState.index}
+      />
     </Dialog>
   );
 };

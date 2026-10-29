@@ -1,12 +1,17 @@
+import { useState } from "react";
 import Dialog from "@mui/material/Dialog";
 import DialogContent from "@mui/material/DialogContent";
 import DialogActions from "@mui/material/DialogActions";
 import IconButton from "@mui/material/IconButton";
 import Button from "@mui/material/Button";
+import Tooltip from "@mui/material/Tooltip";
 import Skeleton from "@mui/material/Skeleton";
 import CloseIcon from "@mui/icons-material/Close";
 import ChecklistIcon from "@mui/icons-material/Checklist";
+import VisibilityIcon from "@mui/icons-material/Visibility";
 import { useGetPestQuestionnaireQuery } from "../../../features/api/pests/pestApi";
+// NOTE: adjust this path depending on where COBSImagePreviewDialog lives
+import COBSImagePreviewDialog from "../../cobs/COBSImagePreviewDialog";
 import "../../pest/PestStartCheckingDialog.scss";
 
 const PEST_CHECKLIST_ID = 6;
@@ -42,6 +47,13 @@ const getGrade = (percent) => {
   return { label: "Critical", color: "#1a237e" };
 };
 
+const getAttachmentFilename = (url, i) => {
+  if (!url) return `photo-${i + 1}`;
+  return (
+    decodeURIComponent(url.split("/").pop().split("?")[0]) || `photo-${i + 1}`
+  );
+};
+
 const skeletonSx = {
   bgcolor: "rgba(230, 100, 20, 0.10)",
   borderRadius: "6px",
@@ -61,6 +73,12 @@ const PESTSMonitoringStartCheckingDialog = ({
   checklistId = PEST_CHECKLIST_ID,
   batchEntry = null,
 }) => {
+  const [previewState, setPreviewState] = useState({
+    open: false,
+    images: [],
+    index: 0,
+  });
+
   const { data, isFetching } = useGetPestQuestionnaireQuery(checklistId, {
     skip: !open,
   });
@@ -77,8 +95,28 @@ const PESTSMonitoringStartCheckingDialog = ({
 
   const preparedName = batchEntry?.user ?? null;
   const preparedSignature = batchEntry?.user_signatory ?? null;
-  const signatory2 = batchEntry?.signatory_2 ?? null;
-  const hasSignatories = preparedSignature || signatory2;
+  // Approvers now come from `steps` (type "approve"); signatory_2/3 are kept
+  // only as a fallback for older payloads.
+  const approveSteps = (batchEntry?.steps ?? [])
+    .filter((s) => s.type === "approve")
+    .sort((a, b) => a.order - b.order);
+  const approver1 = approveSteps[0]?.assignees?.[0] ?? null;
+  const approver2 = approveSteps[1]?.assignees?.[0] ?? null;
+  const signatory2 =
+    batchEntry?.signatory_2 ??
+    (approver1
+      ? { name: approver1.name, approve_image: approver1.signature_image }
+      : null);
+  const signatory3 =
+    batchEntry?.signatory_3 ??
+    (approver2
+      ? { name: approver2.name, assess_image: approver2.signature_image }
+      : null);
+  const hasSignatories = preparedSignature || signatory2 || signatory3;
+
+  const openPreview = (imgs, idx) =>
+    setPreviewState({ open: true, images: imgs, index: idx });
+  const closePreview = () => setPreviewState((p) => ({ ...p, open: false }));
 
   const getMaxPossibleScorePerPest = () => inspectionAreas.length * 10;
 
@@ -135,6 +173,17 @@ const PESTSMonitoringStartCheckingDialog = ({
       }
     }
     return null;
+  };
+
+  const getViewImages = (areaName) => {
+    if (!batchEntry?.responses) return [];
+    for (const r of batchEntry.responses) {
+      const raw = r?.response ?? r;
+      if (raw?.inspection_area === areaName) {
+        return r?.images ?? raw?.images ?? [];
+      }
+    }
+    return [];
   };
 
   const graphPests = pests.map((pest) => ({
@@ -305,12 +354,17 @@ const PESTSMonitoringStartCheckingDialog = ({
                         Pest
                       </th>
                       <th
-                        className="pest-sc__th pest-sc__th--group"
+                        className="pest-sc__th pest-sc__th--group pest-sc__th--divider"
                         colSpan={otherObsItems.reduce(
                           (acc, item) => acc + (item.sub_items?.length ?? 0),
                           0,
                         )}>
                         Other Observation
+                      </th>
+                      <th
+                        className="pest-sc__th pest-sc__th--attachment"
+                        rowSpan={2}>
+                        Attachment
                       </th>
                     </tr>
                     <tr className="pest-sc__thead-row pest-sc__thead-row--sub">
@@ -324,13 +378,13 @@ const PESTSMonitoringStartCheckingDialog = ({
                           </th>
                         );
                       })}
-                      {otherObsItems.map((item, itemIdx) =>
+                      {otherObsItems.map((item) =>
                         item.sub_items?.map((sub, subIdx) => {
                           const isLastSub =
                             subIdx === item.sub_items.length - 1;
-                          const isLastItem =
-                            itemIdx === otherObsItems.length - 1;
-                          const addDivider = isLastSub && !isLastItem;
+                          // Divider after every observation group (incl. the last one,
+                          // since the Attachment column now follows it)
+                          const addDivider = isLastSub;
                           return (
                             <th
                               key={`${item.name}__${sub.name}`}
@@ -348,56 +402,91 @@ const PESTSMonitoringStartCheckingDialog = ({
                     </tr>
                   </thead>
                   <tbody>
-                    {inspectionAreas.map((area) => (
-                      <tr key={area.name} className="pest-sc__tr">
-                        <td className="pest-sc__td pest-sc__td--area-name">
-                          {area.name}
-                        </td>
-                        {pests.map((pest, idx) => {
-                          const val = getViewGridValue(area.name, pest.name);
-                          const isLastPest = idx === pests.length - 1;
-                          return (
-                            <td
-                              key={pest.name}
-                              className={`pest-sc__td pest-sc__td--input${isLastPest ? " pest-sc__td--divider" : ""}`}>
-                              <span className="pest-sc__score-display">
-                                {val !== "" ? val : "—"}
-                              </span>
-                            </td>
-                          );
-                        })}
-                        {otherObsItems.map((item, itemIdx) =>
-                          item.sub_items?.map((sub, subIdx) => {
-                            const currentVal = getViewObsValue(
-                              area.name,
-                              item.name,
-                            );
-                            const checked = currentVal === sub.name;
-                            const isLastSub =
-                              subIdx === item.sub_items.length - 1;
-                            const isLastItem =
-                              itemIdx === otherObsItems.length - 1;
-                            const addDivider = isLastSub && !isLastItem;
+                    {inspectionAreas.map((area) => {
+                      const viewImages = getViewImages(area.name);
+
+                      return (
+                        <tr key={area.name} className="pest-sc__tr">
+                          <td className="pest-sc__td pest-sc__td--area-name">
+                            {area.name}
+                          </td>
+                          {pests.map((pest, idx) => {
+                            const val = getViewGridValue(area.name, pest.name);
+                            const isLastPest = idx === pests.length - 1;
                             return (
                               <td
-                                key={`${item.name}__${sub.name}`}
-                                className={`pest-sc__td pest-sc__td--checkbox${addDivider ? " pest-sc__td--divider" : ""}`}>
-                                <label className="pest-sc__checkbox-label pest-sc__checkbox-label--readonly">
-                                  <input
-                                    type="checkbox"
-                                    checked={checked}
-                                    readOnly
-                                    disabled
-                                    className="pest-sc__checkbox-input"
-                                  />
-                                  <span className="pest-sc__checkbox-box" />
-                                </label>
+                                key={pest.name}
+                                className={`pest-sc__td pest-sc__td--input${isLastPest ? " pest-sc__td--divider" : ""}`}>
+                                <span className="pest-sc__score-display">
+                                  {val !== "" ? val : "—"}
+                                </span>
                               </td>
                             );
-                          }),
-                        )}
-                      </tr>
-                    ))}
+                          })}
+                          {otherObsItems.map((item) =>
+                            item.sub_items?.map((sub, subIdx) => {
+                              const currentVal = getViewObsValue(
+                                area.name,
+                                item.name,
+                              );
+                              const checked = currentVal === sub.name;
+                              const isLastSub =
+                                subIdx === item.sub_items.length - 1;
+                              // Divider after every observation group (incl. the last one,
+                              // since the Attachment column now follows it)
+                              const addDivider = isLastSub;
+                              return (
+                                <td
+                                  key={`${item.name}__${sub.name}`}
+                                  className={`pest-sc__td pest-sc__td--checkbox${addDivider ? " pest-sc__td--divider" : ""}`}>
+                                  <label className="pest-sc__checkbox-label pest-sc__checkbox-label--readonly">
+                                    <input
+                                      type="checkbox"
+                                      checked={checked}
+                                      readOnly
+                                      disabled
+                                      className="pest-sc__checkbox-input"
+                                    />
+                                    <span className="pest-sc__checkbox-box" />
+                                  </label>
+                                </td>
+                              );
+                            }),
+                          )}
+                          <td className="pest-sc__td pest-sc__td--attachment">
+                            {viewImages.length > 0 ? (
+                              <div className="pest-sc__attach-file-list">
+                                {viewImages.map((url, i) => (
+                                  <div
+                                    key={i}
+                                    className="pest-sc__attach-file-row">
+                                    <Tooltip
+                                      title={getAttachmentFilename(url, i)}
+                                      placement="top">
+                                      <span className="pest-sc__attach-file-name">
+                                        {getAttachmentFilename(url, i)}
+                                      </span>
+                                    </Tooltip>
+                                    <Tooltip title="View photo" placement="top">
+                                      <IconButton
+                                        size="small"
+                                        className="pest-sc__attach-eye"
+                                        onClick={() =>
+                                          openPreview(viewImages, i)
+                                        }>
+                                        <VisibilityIcon sx={{ fontSize: 13 }} />
+                                      </IconButton>
+                                    </Tooltip>
+                                  </div>
+                                ))}
+                              </div>
+                            ) : (
+                              <span className="pest-sc__no-attach">—</span>
+                            )}
+                          </td>
+                        </tr>
+                      );
+                    })}
                   </tbody>
                 </table>
               </div>
@@ -539,6 +628,29 @@ const PESTSMonitoringStartCheckingDialog = ({
                     )}
                   </div>
                 )}
+                {signatory3 && (
+                  <div className="pest-sc__signatory-item">
+                    <span className="pest-sc__signatory-label">
+                      Reviewed by:
+                    </span>
+                    {signatory3.assess_image ? (
+                      <div className="pest-sc__signatory-img-box">
+                        <img
+                          src={signatory3.assess_image}
+                          alt="reviewed-by"
+                          className="pest-sc__signatory-img"
+                        />
+                      </div>
+                    ) : (
+                      <div className="pest-sc__signatory-img-box pest-sc__signatory-img-box--empty" />
+                    )}
+                    {signatory3.name && (
+                      <span className="pest-sc__signatory-name">
+                        {signatory3.name}
+                      </span>
+                    )}
+                  </div>
+                )}
               </div>
             )}
           </>
@@ -550,6 +662,13 @@ const PESTSMonitoringStartCheckingDialog = ({
           CLOSE
         </Button>
       </DialogActions>
+
+      <COBSImagePreviewDialog
+        open={previewState.open}
+        onClose={closePreview}
+        images={previewState.images}
+        initialIndex={previewState.index}
+      />
     </Dialog>
   );
 };

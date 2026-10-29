@@ -3,70 +3,21 @@ import Dialog from "@mui/material/Dialog";
 import DialogContent from "@mui/material/DialogContent";
 import IconButton from "@mui/material/IconButton";
 import CircularProgress from "@mui/material/CircularProgress";
-import MenuItem from "@mui/material/MenuItem";
-import Select from "@mui/material/Select";
-import FormControl from "@mui/material/FormControl";
 import CloseIcon from "@mui/icons-material/Close";
 import DrawIcon from "@mui/icons-material/Draw";
 import DeleteOutlineIcon from "@mui/icons-material/DeleteOutline";
 import CheckCircleIcon from "@mui/icons-material/CheckCircle";
-import { useGetEvaluatorsQuery } from "../../features/api/usermanagement/userApi";
 import "./COBSSignatureDialog.scss";
-
-const buildOptions = (data) =>
-  (data ?? []).map((u) => ({
-    ...u,
-    full_name:
-      u.full_name || `${u.first_name ?? ""} ${u.last_name ?? ""}`.trim(),
-  }));
-
-const DropdownField = ({
-  label,
-  value,
-  onChange,
-  options,
-  isLoading,
-  disabled,
-}) => (
-  <div className="cobs-sig__field">
-    <label className="cobs-sig__field-label">{label}</label>
-    <FormControl fullWidth size="small" className="cobs-sig__select-control">
-      <Select
-        value={value}
-        onChange={(e) => onChange(e.target.value)}
-        displayEmpty
-        disabled={disabled || isLoading}
-        className="cobs-sig__select"
-        MenuProps={{ PaperProps: { className: "cobs-sig__select-menu" } }}>
-        <MenuItem value="" disabled>
-          {isLoading ? "Loading..." : `Select ${label.toLowerCase()}`}
-        </MenuItem>
-        {options.map((u) => (
-          <MenuItem key={u.id} value={String(u.id)}>
-            {u.full_name || `User #${u.id}`}
-          </MenuItem>
-        ))}
-      </Select>
-    </FormControl>
-  </div>
-);
 
 const COBSSignatureDialog = ({ open, onClose, onSubmit, isSubmitting }) => {
   const canvasRef = useRef(null);
   const [isDrawing, setIsDrawing] = useState(false);
   const [isEmpty, setIsEmpty] = useState(true);
-  const [selectedEvaluatorId, setSelectedEvaluatorId] = useState("");
   const lastPos = useRef(null);
-
-  const { data: evaluatorsData, isFetching: isLoadingEvaluators } =
-    useGetEvaluatorsQuery(undefined, { skip: !open });
-
-  const evaluators = buildOptions(evaluatorsData?.data ?? evaluatorsData ?? []);
 
   useEffect(() => {
     if (open) {
       setIsEmpty(true);
-      setSelectedEvaluatorId("");
       lastPos.current = null;
     }
   }, [open]);
@@ -141,20 +92,16 @@ const COBSSignatureDialog = ({ open, onClose, onSubmit, isSubmitting }) => {
     setIsEmpty(true);
   };
 
-  const selectedEvaluator =
-    evaluators.find((u) => String(u.id) === String(selectedEvaluatorId)) ??
-    null;
-
   const handleSubmit = () => {
-    if (isEmpty || isSubmitting || !selectedEvaluatorId) return;
+    if (isEmpty || isSubmitting) return;
     const canvas = canvasRef.current;
     const dataUrl = canvas.toDataURL("image/png");
     canvas.toBlob((blob) => {
-      onSubmit({ dataUrl, blob, selectedEvaluator });
+      onSubmit({ dataUrl, blob });
     }, "image/png");
   };
 
-  const canSubmit = !isEmpty && !isSubmitting && !!selectedEvaluatorId;
+  const canSubmit = !isEmpty && !isSubmitting;
 
   return (
     <Dialog
@@ -179,15 +126,6 @@ const COBSSignatureDialog = ({ open, onClose, onSubmit, isSubmitting }) => {
       </div>
 
       <DialogContent className="cobs-sig__content">
-        <DropdownField
-          label="Evaluatee"
-          value={selectedEvaluatorId}
-          onChange={setSelectedEvaluatorId}
-          options={evaluators}
-          isLoading={isLoadingEvaluators}
-          disabled={isSubmitting}
-        />
-
         <p className="cobs-sig__hint">
           Sign inside the box below using your mouse or finger.
         </p>

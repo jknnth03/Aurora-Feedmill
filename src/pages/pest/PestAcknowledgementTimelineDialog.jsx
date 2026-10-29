@@ -24,10 +24,24 @@ const formatDateTime = (raw) => {
   });
 };
 
+// A step counts as finished when its status is "done", or when every
+// assignee on it has already acted (decision "approved").
+const isStepDone = (step) => {
+  if (!step) return false;
+  if (String(step.status ?? "").toLowerCase() === "done") return true;
+  const assignees = Array.isArray(step.assignees) ? step.assignees : [];
+  return (
+    assignees.length > 0 &&
+    assignees.every(
+      (a) => String(a?.decision ?? "").toLowerCase() === "approved",
+    )
+  );
+};
+
 const buildSteps = (batchEntry) => {
   if (!batchEntry) return [];
 
-  const { user, evaluator, start_at, end_at, is_approved, signatory_2 } =
+  const { user, evaluator, start_at, end_at, is_approved, signatory_2, steps } =
     batchEntry;
 
   const submittedStep = {
@@ -39,6 +53,33 @@ const buildSteps = (batchEntry) => {
     done: true,
   };
 
+  // Preferred: the approvers come from the `steps` returned by the API
+  // (type "approve"), same as the Birds module.
+  const approveSteps = (Array.isArray(steps) ? steps : [])
+    .filter((s) => s?.type === "approve")
+    .sort((a, b) => (a.order ?? 0) - (b.order ?? 0));
+
+  if (approveSteps.length > 0) {
+    const ackSteps = approveSteps.map((step, idx) => {
+      const assignees = Array.isArray(step.assignees) ? step.assignees : [];
+      const actedAssignee =
+        assignees.find((a) => a?.acted_at) ?? assignees[0] ?? null;
+      const names = assignees.map((a) => a?.name).filter(Boolean);
+
+      return {
+        key: `acknowledge-${step.order ?? idx}`,
+        label: "Acknowledge",
+        roleLabel: "Acknowledger",
+        name: names.length > 0 ? names.join(", ") : null,
+        timestamp: actedAssignee?.acted_at ?? null,
+        done: isStepDone(step),
+      };
+    });
+
+    return [submittedStep, ...ackSteps];
+  }
+
+  // Fallback: legacy payload (signatory_2 / is_approved).
   const ackStep = {
     key: "acknowledge",
     label: "Acknowledge",

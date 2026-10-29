@@ -230,25 +230,32 @@
 
   &__others-body {
     display: flex;
-    gap: 10px;
+    flex-direction: column;
+    gap: 14px;
     padding: 16px;
-    flex-wrap: wrap;
+  }
+
+  &__others-row {
+    display: flex;
+    gap: 16px;
+    width: 100%;
   }
 
   &__others-field {
     display: flex;
     flex-direction: column;
     gap: 6px;
-    flex: 0 0 220px;
-    width: 220px;
-    min-width: 320px;
-    max-width: 320px;
+    min-width: 0;
+
+    &--half {
+      flex: 1 1 0;
+      width: auto;
+      max-width: none;
+    }
 
     &--remarks {
-      flex: 1 1 320px;
-      width: auto;
-      min-width: 320px;
-      max-width: 100%;
+      width: 100%;
+      max-width: none;
     }
   }
 
@@ -542,6 +549,16 @@
       vertical-align: top;
     }
 
+    // Attachment column (same look as COBS photo cell)
+    &--attachment {
+      text-align: left;
+      padding: 6px 10px;
+      min-width: 150px;
+      vertical-align: top;
+      word-break: break-word;
+      white-space: normal;
+    }
+
     &--error {
       background: rgba(#e53935, 0.04) !important;
     }
@@ -588,8 +605,6 @@
     }
 
     &--date {
-      width: 100%;
-      max-width: 100%;
       cursor: pointer;
     }
 
@@ -766,10 +781,6 @@
       background: $primary-main;
       border-color: $primary-main;
 
-      &::after {
-        opacity: 0;
-      }
-
       [data-theme="dark"] & {
         background: $secondary-main;
         border-color: $secondary-main;
@@ -811,10 +822,6 @@
       border-color 0.15s;
     flex-shrink: 0;
     position: relative;
-
-    &::after {
-      content: none;
-    }
 
     &--low {
       border-color: rgba(#4caf50, 0.4);
@@ -967,6 +974,157 @@
     }
   }
 
+  // ---------------------------------------------------------------------
+  // Attachment cell (edit mode) — mirrors cobs-sc__attach-*
+  // ---------------------------------------------------------------------
+  &__attach-list {
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+    align-items: flex-start;
+  }
+
+  &__attach-item {
+    display: flex;
+    align-items: center;
+    gap: 4px;
+  }
+
+  &__attach-name {
+    font-size: 0.65rem;
+    font-family: "Poppins", sans-serif;
+    color: $primary-main;
+    max-width: 80px;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+    cursor: default;
+
+    [data-theme="dark"] & {
+      color: $secondary-main;
+    }
+  }
+
+  &__attach-remove {
+    color: $status-error !important;
+    opacity: 0.6;
+    flex-shrink: 0;
+    transition: opacity 0.15s !important;
+
+    &:hover {
+      opacity: 1;
+      background: rgba($status-error, 0.08) !important;
+    }
+  }
+
+  &__attach-btn {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    gap: 3px;
+    width: 100%;
+    border: none;
+    background: transparent;
+    cursor: pointer;
+    padding: 4px 6px;
+    border-radius: 6px;
+    color: $text-muted;
+    text-align: center;
+    transition:
+      color 0.15s,
+      background 0.15s;
+    font-family: "Poppins", sans-serif;
+
+    span {
+      font-size: 0.65rem;
+    }
+
+    &:hover {
+      color: $primary-main;
+      background: rgba($primary-main, 0.06);
+    }
+
+    &--more {
+      flex-direction: row;
+      gap: 4px;
+      font-size: 0.65rem;
+      margin-top: 2px;
+      color: $primary-main;
+
+      [data-theme="dark"] & {
+        color: $secondary-main;
+      }
+    }
+
+    [data-theme="dark"] & {
+      color: rgba(255, 255, 255, 0.4);
+
+      &:hover {
+        color: $secondary-main;
+        background: rgba($secondary-main, 0.08);
+      }
+    }
+  }
+
+  // ---------------------------------------------------------------------
+  // Attachment cell (view mode) — mirrors cobs-sc__attach-file-*
+  // ---------------------------------------------------------------------
+  &__attach-file-list {
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+  }
+
+  &__attach-file-row {
+    display: flex;
+    align-items: center;
+    gap: 4px;
+  }
+
+  &__attach-file-name {
+    font-size: 0.68rem;
+    font-family: "Poppins", sans-serif;
+    color: $primary-main;
+    max-width: 90px;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+
+    [data-theme="dark"] & {
+      color: $secondary-main;
+    }
+  }
+
+  &__attach-eye {
+    color: $primary-main !important;
+    opacity: 0.7;
+    flex-shrink: 0;
+    transition: opacity 0.15s !important;
+
+    &:hover {
+      opacity: 1;
+      background: rgba($primary-main, 0.08) !important;
+    }
+
+    [data-theme="dark"] & {
+      color: $secondary-main !important;
+    }
+  }
+
+  &__no-attach {
+    display: flex;
+    align-items: center;
+    gap: 4px;
+    font-size: 0.72rem;
+    color: $text-muted;
+    font-family: "Poppins", sans-serif;
+
+    [data-theme="dark"] & {
+      color: rgba(255, 255, 255, 0.3);
+    }
+  }
+
   &__signatories-row {
     display: flex;
     flex-wrap: wrap;
@@ -1027,6 +1185,12 @@
 
     [data-theme="dark"] & {
       color: rgba(255, 255, 255, 0.85);
+    }
+  }
+
+  @media (max-width: 768px) {
+    &__others-row {
+      flex-direction: column;
     }
   }
 }

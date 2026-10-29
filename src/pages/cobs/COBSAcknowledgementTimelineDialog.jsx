@@ -10,6 +10,15 @@ import HourglassEmptyIcon from "@mui/icons-material/HourglassEmpty";
 import InboxIcon from "@mui/icons-material/Inbox";
 import "./COBSAcknowledgementTimelineDialog.scss";
 
+const APPROVED_STATUSES = ["approved", "done", "completed", "acknowledged"];
+
+const ROLE_LABELS = {
+  approve: "Approver",
+  acknowledge: "Acknowledger",
+  assess: "Assessor",
+  evaluate: "Evaluatee",
+};
+
 const formatDateTime = (raw) => {
   if (!raw) return null;
   const date = new Date(raw.includes("T") ? raw : raw.replace(" ", "T"));
@@ -24,19 +33,47 @@ const formatDateTime = (raw) => {
   });
 };
 
+const buildApprovalSteps = (steps) =>
+  [...steps]
+    .sort((a, b) => (a.order ?? 0) - (b.order ?? 0))
+    .map((step, idx) => {
+      const assignees = step.assignees ?? [];
+      const names = assignees.map((a) => a?.name).filter(Boolean);
+      const actedAt =
+        assignees
+          .map((a) => a?.acted_at)
+          .filter(Boolean)
+          .sort()
+          .pop() ?? null;
+      const sigImage =
+        assignees.find((a) => a?.signature_image)?.signature_image ?? null;
+      const done = APPROVED_STATUSES.includes(
+        String(step.status ?? "").toLowerCase(),
+      );
+
+      return {
+        key: `step_${step.order ?? idx}`,
+        label: step.label ?? `Step ${step.order ?? idx + 1}`,
+        roleLabel: ROLE_LABELS[step.type] ?? "Approver",
+        name: names.length > 0 ? names.join(", ") : null,
+        timestamp: actedAt,
+        done,
+        sigImage,
+      };
+    });
+
 const buildSteps = (batchEntry) => {
   if (!batchEntry) return [];
 
   const {
     user,
-    evaluator,
     approver,
     assessor,
     start_at,
     end_at,
-    signatory_1,
     signatory_2,
     signatory_3,
+    steps: approvalSteps,
   } = batchEntry;
 
   const submittedStep = {
@@ -49,16 +86,17 @@ const buildSteps = (batchEntry) => {
     sigImage: null,
   };
 
-  const forSignatureStep = {
-    key: "for_signature",
-    label: "For Signature",
-    roleLabel: "Evaluatee",
-    name: signatory_1?.name ?? evaluator ?? null,
-    timestamp: signatory_1?.evaluate_image ? end_at : null,
-    done: !!signatory_1?.evaluate_image,
-    sigImage: signatory_1?.evaluate_image ?? null,
-  };
+  // Chronological order — Submitted first/top, then the approval steps
+  // exactly as they come from the API (Approval 1, Approval 2, ...). The
+  // evaluatee signature is now captured when the checklist is submitted,
+  // so there is no separate "For Signature" step anymore.
+  if (Array.isArray(approvalSteps) && approvalSteps.length > 0) {
+    return [submittedStep, ...buildApprovalSteps(approvalSteps)];
+  }
 
+  // Fallback for older records that don't have the `steps` array yet. The
+  // flow is not considered complete until each step's signature image is
+  // actually present, not merely the underlying status flag.
   const firstAckStep = {
     key: "first_ack",
     label: "Acknowledge",
@@ -79,11 +117,7 @@ const buildSteps = (batchEntry) => {
     sigImage: signatory_3?.assess_image ?? null,
   };
 
-  // Chronological order — Submitted first/top, then For Signature, then
-  // the acknowledgement stages in the order they actually happen. The
-  // flow is not considered complete until each step's signature image
-  // is actually present, not merely the underlying status flag.
-  return [submittedStep, forSignatureStep, firstAckStep, lastAckStep];
+  return [submittedStep, firstAckStep, lastAckStep];
 };
 
 const getStepStatus = (step, steps, idx) => {

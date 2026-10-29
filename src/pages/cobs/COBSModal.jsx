@@ -175,19 +175,6 @@ const StatusChip = ({ status }) => {
     );
   }
 
-  if (status?.toLowerCase() === "for signature") {
-    return (
-      <span
-        className="cobs-cm__chip"
-        style={{
-          background: "#ede9fe",
-          color: "#6d28d9",
-        }}>
-        {status}
-      </span>
-    );
-  }
-
   if (status?.toLowerCase() === "merged") {
     return (
       <span
@@ -251,10 +238,8 @@ const RowActionMenu = ({
   const isSkipped = isSkippedWeek(entries);
   const isMerged = statusLower === "merged";
   const isForAcknowledgement =
-    statusLower === "for acknowledgement" ||
-    statusLower === "for signature" ||
-    statusLower === "done";
-  const canUpdateAttachment = statusLower === "for signature";
+    statusLower === "for acknowledgement" || statusLower === "done";
+  const canUpdateAttachment = statusLower === "for acknowledgement";
   const isDraft = latest ? isDraftEntry(latest) : false;
 
   const hasEntries = Array.isArray(entries) && entries.length > 0;
@@ -442,6 +427,17 @@ const COBSModal = ({
   const fallbackApproverId =
     allBatches.find((b) => b?.approver_id != null)?.approver_id ?? null;
 
+  // The dialogs store a snapshot of the batch entry taken at click time.
+  // To avoid showing stale data after a refetch, look the batch up again in
+  // the live weekMap by batch_no (falls back to the snapshot if not found).
+  const getLiveEntry = (data) => {
+    const snapshot = data?.batchEntry ?? null;
+    if (!snapshot) return null;
+    return (
+      allBatches.find((b) => b?.batch_no === snapshot.batch_no) ?? snapshot
+    );
+  };
+
   const rows = weekLabels.map((label) => ({
     week: label,
     entries: weekMap[label] ?? [],
@@ -605,7 +601,7 @@ const COBSModal = ({
         month={month}
         year={year}
         continueMode
-        batchEntry={continueCheckingData?.batchEntry}
+        batchEntry={getLiveEntry(continueCheckingData)}
       />
 
       <COBSStartCheckingDialog
@@ -618,7 +614,7 @@ const COBSModal = ({
         month={month}
         year={year}
         viewMode
-        batchEntry={showChecklistData?.batchEntry}
+        batchEntry={getLiveEntry(showChecklistData)}
       />
 
       <COBSStartCheckingDialog
@@ -636,13 +632,13 @@ const COBSModal = ({
         month={month}
         year={year}
         updateMode
-        batchEntry={updateChecklistData?.batchEntry}
+        batchEntry={getLiveEntry(updateChecklistData)}
       />
 
       <COBSShowReportDialog
         open={Boolean(showReportData)}
         onClose={() => setShowReportData(null)}
-        reportData={showReportData?.batchEntry}
+        reportData={getLiveEntry(showReportData)}
         unitName={showReportData?.unitName}
         week={showReportData?.week}
         month={month}
@@ -653,7 +649,7 @@ const COBSModal = ({
       <COBSAcknowledgementTimelineDialog
         open={Boolean(timelineData)}
         onClose={() => setTimelineData(null)}
-        batchEntry={timelineData?.batchEntry}
+        batchEntry={getLiveEntry(timelineData)}
         week={timelineData?.week}
       />
 

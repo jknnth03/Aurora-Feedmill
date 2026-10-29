@@ -304,6 +304,14 @@
       min-width: 180px;
     }
 
+    &--attachment {
+      text-align: left;
+      padding: 6px 10px;
+      min-width: 150px;
+      word-break: break-word;
+      white-space: normal;
+    }
+
     [data-theme="dark"] & {
       color: rgba(255, 255, 255, 0.8);
       border-color: rgba(255, 255, 255, 0.07);
@@ -373,6 +381,61 @@
 
     [data-theme="dark"] & {
       border-color: rgba(255, 255, 255, 0.25);
+    }
+  }
+
+  &__attach-file-list {
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+  }
+
+  &__attach-file-row {
+    display: flex;
+    align-items: center;
+    gap: 4px;
+  }
+
+  &__attach-file-name {
+    font-size: 0.68rem;
+    font-family: "Poppins", sans-serif;
+    color: $primary-main;
+    max-width: 90px;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+
+    [data-theme="dark"] & {
+      color: $secondary-main;
+    }
+  }
+
+  &__attach-eye {
+    color: $primary-main !important;
+    opacity: 0.7;
+    flex-shrink: 0;
+    transition: opacity 0.15s !important;
+
+    &:hover {
+      opacity: 1;
+      background: rgba($primary-main, 0.08) !important;
+    }
+
+    [data-theme="dark"] & {
+      color: $secondary-main !important;
+    }
+  }
+
+  &__no-attach {
+    display: flex;
+    align-items: center;
+    gap: 4px;
+    font-size: 0.72rem;
+    color: $text-muted;
+    font-family: "Poppins", sans-serif;
+
+    [data-theme="dark"] & {
+      color: rgba(255, 255, 255, 0.3);
     }
   }
 

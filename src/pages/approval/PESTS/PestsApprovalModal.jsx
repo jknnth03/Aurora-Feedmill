@@ -1,14 +1,24 @@
-import { useState } from "react";
+import { useState, useEffect } from "react";
 import Dialog from "@mui/material/Dialog";
+import DialogTitle from "@mui/material/DialogTitle";
 import DialogContent from "@mui/material/DialogContent";
 import DialogActions from "@mui/material/DialogActions";
 import IconButton from "@mui/material/IconButton";
 import Button from "@mui/material/Button";
+import TextField from "@mui/material/TextField";
+import Tooltip from "@mui/material/Tooltip";
 import CloseIcon from "@mui/icons-material/Close";
 import GppMaybeIcon from "@mui/icons-material/GppMaybe";
 import CheckCircleIcon from "@mui/icons-material/CheckCircle";
-import { useApprovePestsApprovalMutation } from "../../../features/api/approval/pestsApproval";
+import CancelIcon from "@mui/icons-material/Cancel";
+import VisibilityIcon from "@mui/icons-material/Visibility";
+import {
+  useApprovePestsApprovalMutation,
+  useRejectPestsApprovalMutation,
+} from "../../../features/api/approval/pestsApproval";
 import ConfirmDialog from "../../../reusable-components/comfirm-dialog/ConfirmDialog";
+// NOTE: adjust this path depending on where COBSImagePreviewDialog lives
+import COBSImagePreviewDialog from "../../cobs/COBSImagePreviewDialog";
 import "./PestsApprovalModal.scss";
 
 const OTHER_OBSERVATIONS = [
@@ -86,6 +96,24 @@ const getViewGridValue = (responses, areaName, pestName) => {
   return "";
 };
 
+const getViewImages = (responses, areaName) => {
+  if (!responses) return [];
+  for (const r of responses) {
+    const raw = r?.response ?? r;
+    if (raw?.inspection_area === areaName) {
+      return r?.images ?? raw?.images ?? [];
+    }
+  }
+  return [];
+};
+
+const getAttachmentFilename = (url, i) => {
+  if (!url) return `photo-${i + 1}`;
+  return (
+    decodeURIComponent(url.split("/").pop().split("?")[0]) || `photo-${i + 1}`
+  );
+};
+
 const dataUrlToFile = (dataUrl, filename) => {
   if (!dataUrl) return null;
   const match = dataUrl.match(/^data:(.+?);base64,(.+)$/);
@@ -118,14 +146,35 @@ const PestsApprovalModal = ({
   batchEntry = null,
   checklistCreatedAt,
   onApprove,
+  onReject,
   currentUser = null,
 }) => {
   const [approvePestsApproval, { isLoading: isApproving }] =
     useApprovePestsApprovalMutation();
+  const [rejectPestsApproval, { isLoading: isRejecting }] =
+    useRejectPestsApprovalMutation();
 
   const [confirmOpen, setConfirmOpen] = useState(false);
+  const [rejectOpen, setRejectOpen] = useState(false);
+  const [rejectRemarks, setRejectRemarks] = useState("");
+  const [previewState, setPreviewState] = useState({
+    open: false,
+    images: [],
+    index: 0,
+  });
+
+  useEffect(() => {
+    if (!open) {
+      setConfirmOpen(false);
+      setRejectOpen(false);
+      setRejectRemarks("");
+      setPreviewState((p) => ({ ...p, open: false }));
+    }
+  }, [open]);
 
   if (!batchEntry) return null;
+
+  const isBusy = isApproving || isRejecting;
 
   const responses = batchEntry.responses ?? [];
 
@@ -173,6 +222,10 @@ const PestsApprovalModal = ({
     return Math.min(Math.round((total / max) * 100), 100);
   };
 
+  const openPreview = (imgs, idx) =>
+    setPreviewState({ open: true, images: imgs, index: idx });
+  const closePreview = () => setPreviewState((p) => ({ ...p, open: false }));
+
   const handleAcknowledgeClick = () => {
     setConfirmOpen(true);
   };
@@ -195,13 +248,7 @@ const PestsApprovalModal = ({
 
     approvePestsApproval({
       batch_no: batchEntry.batch_no,
-      assessor_id: approverId,
-      approvers: [
-        {
-          id: approverId,
-          name: approverName,
-        },
-      ],
+      approver_name: approverName,
       signatureFile,
     })
       .unwrap()
@@ -212,11 +259,46 @@ const PestsApprovalModal = ({
       .catch((err) => console.error("Acknowledge failed:", err));
   };
 
+  const handleOpenReject = () => {
+    setRejectRemarks("");
+    setRejectOpen(true);
+  };
+
+  const handleCloseReject = () => {
+    if (isRejecting) return;
+    setRejectOpen(false);
+    setRejectRemarks("");
+  };
+
+  const handleConfirmReject = () => {
+    if (!batchEntry) return;
+    const trimmedRemarks = rejectRemarks.trim();
+    if (!trimmedRemarks) return;
+
+    const loggedInUser = getLoggedInUser();
+    const approverId =
+      currentUser?.id ?? loggedInUser?.id ?? batchEntry.user_id;
+
+    rejectPestsApproval({
+      batch_no: batchEntry.batch_no,
+      assessor_id: approverId,
+      remarks: trimmedRemarks,
+    })
+      .unwrap()
+      .then(() => {
+        setRejectOpen(false);
+        setRejectRemarks("");
+        onReject?.(batchEntry);
+      })
+      .catch((err) => console.error("Reject failed:", err));
+  };
+
   return (
     <Dialog
       open={open}
       onClose={(_, reason) => {
         if (reason === "backdropClick") return;
+        if (isBusy) return;
         onClose();
       }}
       disableEscapeKeyDown
@@ -233,7 +315,11 @@ const PestsApprovalModal = ({
           {batchEntry.period_display ?? "—"} ({batchEntry.month_display ?? "—"}/
           {new Date(batchEntry.start_at).getFullYear()})
         </span>
-        <IconButton size="small" className="pestsam__close" onClick={onClose}>
+        <IconButton
+          size="small"
+          className="pestsam__close"
+          onClick={onClose}
+          disabled={isBusy}>
           <CloseIcon fontSize="small" />
         </IconButton>
       </div>
@@ -279,15 +365,24 @@ const PestsApprovalModal = ({
                   <th className="pestsam__th pestsam__th--area" rowSpan={2}>
                     Inspection Areas
                   </th>
-                  <th
-                    className="pestsam__th pestsam__th--group"
-                    colSpan={pests.length}>
-                    Pest
-                  </th>
+                  {/* colSpan={0} is treated as 1 by the browser, which shifts every
+                      column after it — so only render this header when there are pests */}
+                  {pests.length > 0 && (
+                    <th
+                      className="pestsam__th pestsam__th--group"
+                      colSpan={pests.length}>
+                      Pest
+                    </th>
+                  )}
                   <th
                     className="pestsam__th pestsam__th--group"
                     colSpan={TOTAL_OBS_COLUMNS}>
                     Other Observation
+                  </th>
+                  <th
+                    className="pestsam__th pestsam__th--attachment"
+                    rowSpan={2}>
+                    Attachment
                   </th>
                 </tr>
                 <tr className="pestsam__thead-row pestsam__thead-row--sub">
@@ -311,52 +406,83 @@ const PestsApprovalModal = ({
                 </tr>
               </thead>
               <tbody>
-                {inspectionAreas.map((areaName) => (
-                  <tr key={areaName} className="pestsam__tr">
-                    <td className="pestsam__td pestsam__td--area-name">
-                      {areaName}
-                    </td>
-                    {pests.map((pest) => {
-                      const val = getViewGridValue(
-                        responses,
-                        areaName,
-                        pest.name,
-                      );
-                      return (
-                        <td
-                          key={pest.name}
-                          className="pestsam__td pestsam__td--input">
-                          <span className="pestsam__score-display">
-                            {val !== "" ? val : "—"}
-                          </span>
-                        </td>
-                      );
-                    })}
-                    {OTHER_OBSERVATIONS.map((item) => {
-                      const currentVal = getViewObsValue(
-                        responses,
-                        areaName,
-                        item.name,
-                      );
-                      return item.subs.map((sub) => (
-                        <td
-                          key={`${item.name}__${sub}`}
-                          className="pestsam__td pestsam__td--checkbox">
-                          <label className="pestsam__checkbox-label pestsam__checkbox-label--readonly">
-                            <input
-                              type="checkbox"
-                              checked={currentVal === sub}
-                              readOnly
-                              disabled
-                              className="pestsam__checkbox-input"
-                            />
-                            <span className="pestsam__checkbox-box" />
-                          </label>
-                        </td>
-                      ));
-                    })}
-                  </tr>
-                ))}
+                {inspectionAreas.map((areaName) => {
+                  const areaImages = getViewImages(responses, areaName);
+
+                  return (
+                    <tr key={areaName} className="pestsam__tr">
+                      <td className="pestsam__td pestsam__td--area-name">
+                        {areaName}
+                      </td>
+                      {pests.map((pest) => {
+                        const val = getViewGridValue(
+                          responses,
+                          areaName,
+                          pest.name,
+                        );
+                        return (
+                          <td
+                            key={pest.name}
+                            className="pestsam__td pestsam__td--input">
+                            <span className="pestsam__score-display">
+                              {val !== "" ? val : "—"}
+                            </span>
+                          </td>
+                        );
+                      })}
+                      {OTHER_OBSERVATIONS.map((item) => {
+                        const currentVal = getViewObsValue(
+                          responses,
+                          areaName,
+                          item.name,
+                        );
+                        return item.subs.map((sub) => (
+                          <td
+                            key={`${item.name}__${sub}`}
+                            className="pestsam__td pestsam__td--checkbox">
+                            <label className="pestsam__checkbox-label pestsam__checkbox-label--readonly">
+                              <input
+                                type="checkbox"
+                                checked={currentVal === sub}
+                                readOnly
+                                disabled
+                                className="pestsam__checkbox-input"
+                              />
+                              <span className="pestsam__checkbox-box" />
+                            </label>
+                          </td>
+                        ));
+                      })}
+                      <td className="pestsam__td pestsam__td--attachment">
+                        {areaImages.length > 0 ? (
+                          <div className="pestsam__attach-file-list">
+                            {areaImages.map((url, i) => (
+                              <div key={i} className="pestsam__attach-file-row">
+                                <Tooltip
+                                  title={getAttachmentFilename(url, i)}
+                                  placement="top">
+                                  <span className="pestsam__attach-file-name">
+                                    {getAttachmentFilename(url, i)}
+                                  </span>
+                                </Tooltip>
+                                <Tooltip title="View photo" placement="top">
+                                  <IconButton
+                                    size="small"
+                                    className="pestsam__attach-eye"
+                                    onClick={() => openPreview(areaImages, i)}>
+                                    <VisibilityIcon sx={{ fontSize: 13 }} />
+                                  </IconButton>
+                                </Tooltip>
+                              </div>
+                            ))}
+                          </div>
+                        ) : (
+                          <span className="pestsam__no-attach">—</span>
+                        )}
+                      </td>
+                    </tr>
+                  );
+                })}
               </tbody>
             </table>
           </div>
@@ -444,15 +570,24 @@ const PestsApprovalModal = ({
         <Button
           variant="text"
           onClick={onClose}
-          disabled={isApproving}
+          disabled={isBusy}
           className="pestsam__btn-close">
           CLOSE
+        </Button>
+        <Button
+          variant="outlined"
+          color="error"
+          startIcon={<CancelIcon sx={{ fontSize: 16 }} />}
+          onClick={handleOpenReject}
+          disabled={isBusy}
+          className="pestsam__btn-reject">
+          REJECT
         </Button>
         <Button
           variant="contained"
           startIcon={<CheckCircleIcon sx={{ fontSize: 16 }} />}
           onClick={handleAcknowledgeClick}
-          disabled={isApproving}
+          disabled={isBusy}
           className="pestsam__btn-approve">
           {isApproving ? "SUBMITTING…" : "ACKNOWLEDGE"}
         </Button>
@@ -469,6 +604,67 @@ const PestsApprovalModal = ({
         isLoading={isApproving}
         confirmVariant="primary"
       />
+
+      <COBSImagePreviewDialog
+        open={previewState.open}
+        onClose={closePreview}
+        images={previewState.images}
+        initialIndex={previewState.index}
+      />
+
+      <Dialog
+        open={rejectOpen}
+        onClose={(_, reason) => {
+          if (reason === "backdropClick") return;
+          handleCloseReject();
+        }}
+        maxWidth="xs"
+        fullWidth>
+        <DialogTitle
+          sx={{ fontWeight: 600, fontFamily: "Poppins, sans-serif" }}>
+          Reject this report?
+        </DialogTitle>
+        <DialogContent>
+          <p
+            style={{
+              marginTop: 0,
+              marginBottom: 16,
+              fontFamily: "Poppins, sans-serif",
+              fontSize: "0.85rem",
+            }}>
+            You are about to reject Batch #{batchEntry.batch_no}. Please provide
+            a reason. This action cannot be undone.
+          </p>
+          <TextField
+            autoFocus
+            fullWidth
+            multiline
+            minRows={3}
+            maxRows={6}
+            label="Remarks"
+            placeholder="Enter the reason for rejection"
+            value={rejectRemarks}
+            onChange={(e) => setRejectRemarks(e.target.value)}
+            disabled={isRejecting}
+            required
+          />
+        </DialogContent>
+        <DialogActions sx={{ px: 3, pb: 2 }}>
+          <Button
+            variant="text"
+            onClick={handleCloseReject}
+            disabled={isRejecting}>
+            Cancel
+          </Button>
+          <Button
+            variant="contained"
+            color="error"
+            onClick={handleConfirmReject}
+            disabled={isRejecting || !rejectRemarks.trim()}>
+            {isRejecting ? "REJECTING…" : "REJECT"}
+          </Button>
+        </DialogActions>
+      </Dialog>
     </Dialog>
   );
 };

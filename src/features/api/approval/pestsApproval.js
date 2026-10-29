@@ -62,6 +62,20 @@ const pestsApproval = apiSlice.injectEndpoints({
       },
       invalidatesTags: ["PestsApprovals", "ApprovalsStatusCount"],
     }),
+
+    rejectPestsApproval: builder.mutation({
+      query: ({ batch_no, assessor_id, remarks = "" }) => ({
+        url: "/api/approvals/reject",
+        method: "POST",
+        body: {
+          batch_no,
+          section: "pests",
+          ...(assessor_id ? { assessor_id } : {}),
+          remarks,
+        },
+      }),
+      invalidatesTags: ["PestsApprovals", "ApprovalsStatusCount"],
+    }),
   }),
 });
 
@@ -71,4 +85,5 @@ export const {
   useGetPestsQuestionnaireQuery,
   useGetPestsApprovalsQuery,
   useApprovePestsApprovalMutation,
+  useRejectPestsApprovalMutation,
 } = pestsApproval;

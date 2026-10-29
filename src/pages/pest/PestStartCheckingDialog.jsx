@@ -4,20 +4,29 @@ import DialogContent from "@mui/material/DialogContent";
 import DialogActions from "@mui/material/DialogActions";
 import IconButton from "@mui/material/IconButton";
 import Button from "@mui/material/Button";
+import Tooltip from "@mui/material/Tooltip";
 import Skeleton from "@mui/material/Skeleton";
 import CloseIcon from "@mui/icons-material/Close";
 import ChecklistIcon from "@mui/icons-material/Checklist";
 import ErrorOutlineIcon from "@mui/icons-material/ErrorOutline";
+import VisibilityIcon from "@mui/icons-material/Visibility";
+import DeleteOutlineIcon from "@mui/icons-material/DeleteOutline";
+import CameraAltIcon from "@mui/icons-material/CameraAlt";
+import PhotoLibraryIcon from "@mui/icons-material/PhotoLibrary";
 import {
   useGetPestQuestionnaireQuery,
   useStorePestResponseMutation,
 } from "../../features/api/pests/pestApi";
 import { validateForm } from "./PestStartCheckingDialogValidation";
 import ConfirmDialog from "../../reusable-components/comfirm-dialog/ConfirmDialog";
+// NOTE: adjust this path depending on where COBSImagePreviewDialog lives
+import COBSImagePreviewDialog from "../cobs/COBSImagePreviewDialog";
 import "./PestStartCheckingDialog.scss";
 
 const PEST_CHECKLIST_ID = 6;
 const CRITICAL_THRESHOLD = 7;
+const MAX_IMAGE_EDGE = 1600;
+const IMAGE_QUALITY = 0.8;
 
 const formatDateTime = (raw) => {
   if (!raw) return "—";
@@ -42,6 +51,17 @@ const formatDateOnly = (raw) => {
     day: "numeric",
     year: "numeric",
   });
+};
+
+const formatSlashDate = (raw) => {
+  if (!raw) return null;
+  const match = String(raw).match(/^(\d{4})-(\d{2})-(\d{2})/);
+  if (match) return `${match[2]}/${match[3]}/${match[1]}`;
+  const date = new Date(raw);
+  if (isNaN(date)) return null;
+  const m = String(date.getMonth() + 1).padStart(2, "0");
+  const d = String(date.getDate()).padStart(2, "0");
+  return `${m}/${d}/${date.getFullYear()}`;
 };
 
 const getTodayString = () => {
@@ -69,9 +89,46 @@ const getGrade = (total) => {
 const getBarWidthPercent = (total) =>
   Math.min(Math.round((total / CRITICAL_THRESHOLD) * 100), 100);
 
+const getAttachmentFilename = (url, i) => {
+  if (!url) return `photo-${i + 1}`;
+  return (
+    decodeURIComponent(url.split("/").pop().split("?")[0]) || `photo-${i + 1}`
+  );
+};
+
+const compressImage = async (file) => {
+  if (!file.type?.startsWith("image/")) return file;
+  try {
+    const bitmap = await createImageBitmap(file);
+    const scale = Math.min(
+      1,
+      MAX_IMAGE_EDGE / Math.max(bitmap.width, bitmap.height),
+    );
+    const canvas = document.createElement("canvas");
+    canvas.width = Math.round(bitmap.width * scale);
+    canvas.height = Math.round(bitmap.height * scale);
+    canvas
+      .getContext("2d")
+      .drawImage(bitmap, 0, 0, canvas.width, canvas.height);
+    bitmap.close?.();
+    const blob = await new Promise((resolve) =>
+      canvas.toBlob(resolve, "image/jpeg", IMAGE_QUALITY),
+    );
+    if (!blob) return file;
+    const uniqueName =
+      typeof crypto !== "undefined" && crypto.randomUUID
+        ? crypto.randomUUID()
+        : `${Date.now()}-${Math.random().toString(36).slice(2, 10)}`;
+    return new File([blob], `${uniqueName}.jpg`, { type: "image/jpeg" });
+  } catch {
+    return file;
+  }
+};
+
 const buildDraftGrid = (questionnaireData, responses = []) => {
   const pestGrid = {};
   const otherObservations = {};
+  const existingImages = {};
 
   const inspectionAreas =
     questionnaireData?.items?.find((s) => s.name === "Inspection Areas")
@@ -99,6 +156,10 @@ const buildDraftGrid = (questionnaireData, responses = []) => {
         otherObservations[`${areaName}__${k}`] = v ?? "";
       });
     }
+    const imgs = resp?.images ?? raw?.images ?? [];
+    if (Array.isArray(imgs) && imgs.length > 0) {
+      existingImages[areaName] = imgs;
+    }
   });
 
   const initialGrid = {};
@@ -109,7 +170,7 @@ const buildDraftGrid = (questionnaireData, responses = []) => {
     });
   });
 
-  return { pestGrid: initialGrid, otherObservations };
+  return { pestGrid: initialGrid, otherObservations, existingImages };
 };
 
 const RequiredStar = () => <span className="pest-sc__required">*</span>;
@@ -142,15 +203,23 @@ const PestStartCheckingDialog = ({
 }) => {
   const [pestGrid, setPestGrid] = useState({});
   const [otherObservations, setOtherObservations] = useState({});
-  const [date, setDate] = useState("");
+  const [images, setImages] = useState({});
+  const [existingImages, setExistingImages] = useState({});
   const [remarks, setRemarks] = useState("");
   const [notes, setNotes] = useState("");
   const [errors, setErrors] = useState({});
   const [submitAttempted, setSubmitAttempted] = useState(false);
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [confirmOpen, setConfirmOpen] = useState(false);
+  const [previewState, setPreviewState] = useState({
+    open: false,
+    images: [],
+    index: 0,
+  });
 
   const firstErrorRef = useRef(null);
+  const cameraInputRefs = useRef({});
+  const galleryInputRefs = useRef({});
 
   const { data, isFetching } = useGetPestQuestionnaireQuery(checklistId, {
     skip: !open,
@@ -177,11 +246,32 @@ const PestStartCheckingDialog = ({
 
   const preparedName = batchEntry?.user ?? null;
   const preparedSignature = batchEntry?.user_signatory ?? null;
-  const signatory2 = batchEntry?.signatory_2 ?? null;
-  const hasSignatories = preparedSignature || signatory2;
+  // Approvers now come from `steps` (type "approve"); signatory_2/3 are kept
+  // only as a fallback for older payloads.
+  const approveSteps = (batchEntry?.steps ?? [])
+    .filter((s) => s.type === "approve")
+    .sort((a, b) => a.order - b.order);
+  const approver1 = approveSteps[0]?.assignees?.[0] ?? null;
+  const approver2 = approveSteps[1]?.assignees?.[0] ?? null;
+  const signatory2 =
+    batchEntry?.signatory_2 ??
+    (approver1
+      ? { name: approver1.name, approve_image: approver1.signature_image }
+      : null);
+  const signatory3 =
+    batchEntry?.signatory_3 ??
+    (approver2
+      ? { name: approver2.name, assess_image: approver2.signature_image }
+      : null);
+  const hasSignatories = preparedSignature || signatory2 || signatory3;
 
   const getDisplayDate = () =>
     batchEntry?.date ?? checklistCreatedAt ?? batchEntry?.start_at ?? null;
+
+  const headerDate =
+    (viewMode
+      ? formatSlashDate(getDisplayDate())
+      : formatSlashDate(getTodayString())) ?? `${month}/${year}`;
 
   const getPestTotalScore = (pestName) => {
     return inspectionAreas.reduce((sum, area) => {
@@ -210,7 +300,6 @@ const PestStartCheckingDialog = ({
     if (!open) return;
     setErrors({});
     setSubmitAttempted(false);
-    setDate(getTodayString());
     setRemarks("");
     setNotes("");
   }, [open, viewMode]);
@@ -218,11 +307,15 @@ const PestStartCheckingDialog = ({
   useEffect(() => {
     if (!open || viewMode) return;
     if (continueMode && batchEntry && questionnaireData) {
-      const { pestGrid: draftGrid, otherObservations: draftObs } =
-        buildDraftGrid(questionnaireData, batchEntry.responses ?? []);
+      const {
+        pestGrid: draftGrid,
+        otherObservations: draftObs,
+        existingImages: draftImages,
+      } = buildDraftGrid(questionnaireData, batchEntry.responses ?? []);
       setPestGrid(draftGrid);
       setOtherObservations(draftObs);
-      setDate(batchEntry.date ?? checklistCreatedAt ?? getTodayString());
+      setExistingImages(draftImages);
+      setImages({});
       setRemarks(batchEntry.remarks ?? "");
       setNotes(batchEntry.notes ?? "");
     } else if (!continueMode) {
@@ -234,18 +327,12 @@ const PestStartCheckingDialog = ({
       });
       setPestGrid(initialGrid);
       setOtherObservations({});
-      setDate(getTodayString());
+      setImages({});
+      setExistingImages({});
       setRemarks("");
       setNotes("");
     }
-  }, [
-    open,
-    continueMode,
-    batchEntry,
-    questionnaireData,
-    viewMode,
-    checklistCreatedAt,
-  ]);
+  }, [open, continueMode, batchEntry, questionnaireData, viewMode]);
 
   useEffect(() => {
     if (submitAttempted && firstErrorRef.current) {
@@ -301,6 +388,46 @@ const PestStartCheckingDialog = ({
     });
   };
 
+  // Attachment handlers (always optional, no validation)
+  const handleCameraCapture = (key, files) => {
+    if (!files || files.length === 0) return;
+
+    setImages((prev) => ({
+      ...prev,
+      [key]: [...(prev[key] ?? []), ...Array.from(files)],
+    }));
+  };
+
+  const triggerCamera = (key) => {
+    if (cameraInputRefs.current[key]) {
+      cameraInputRefs.current[key].value = "";
+    }
+    cameraInputRefs.current[key]?.click();
+  };
+
+  const triggerGallery = (key) => {
+    if (galleryInputRefs.current[key]) {
+      galleryInputRefs.current[key].value = "";
+    }
+    galleryInputRefs.current[key]?.click();
+  };
+
+  const handleRemoveImage = (key, idx) =>
+    setImages((prev) => ({
+      ...prev,
+      [key]: prev[key].filter((_, i) => i !== idx),
+    }));
+
+  const handleRemoveExistingImage = (key, idx) =>
+    setExistingImages((prev) => ({
+      ...prev,
+      [key]: prev[key].filter((_, i) => i !== idx),
+    }));
+
+  const openPreview = (imgs, idx) =>
+    setPreviewState({ open: true, images: imgs, index: idx });
+  const closePreview = () => setPreviewState((p) => ({ ...p, open: false }));
+
   const getViewGridValue = (areaName, pestName) => {
     if (!batchEntry?.responses) return "";
     for (const r of batchEntry.responses) {
@@ -335,7 +462,18 @@ const PestStartCheckingDialog = ({
     return null;
   };
 
-  const buildFormData = (isCompleted) => {
+  const getViewImages = (areaName) => {
+    if (!batchEntry?.responses) return [];
+    for (const r of batchEntry.responses) {
+      const raw = r?.response ?? r;
+      if (raw?.inspection_area === areaName) {
+        return r?.images ?? raw?.images ?? [];
+      }
+    }
+    return [];
+  };
+
+  const buildFormData = async (isCompleted) => {
     const formData = new FormData();
     formData.append("checklist_id", checklistId);
     formData.append("unit_id", unitId ?? "");
@@ -347,12 +485,12 @@ const PestStartCheckingDialog = ({
       "batch_no",
       continueMode ? (batchEntry?.batch_no ?? "") : "",
     );
-    formData.append("date", date);
+    formData.append("date", getTodayString());
     formData.append("remarks", remarks);
     formData.append("notes", notes);
 
     let responseIndex = 0;
-    inspectionAreas.forEach((area) => {
+    for (const area of inspectionAreas) {
       const pestList = pests
         .filter((pest) => {
           const val = pestGrid[`${area.name}__${pest.name}`];
@@ -375,8 +513,16 @@ const PestStartCheckingDialog = ({
           other_observations: obsMap,
         }),
       );
+
+      // Same payload shape as COBS: image[rowIndex][fileIdx]
+      const files = images[area.name] ?? [];
+      for (let fileIdx = 0; fileIdx < files.length; fileIdx++) {
+        const compressed = await compressImage(files[fileIdx]);
+        formData.append(`image[${responseIndex}][${fileIdx}]`, compressed);
+      }
+
       responseIndex++;
-    });
+    }
 
     return formData;
   };
@@ -384,9 +530,8 @@ const PestStartCheckingDialog = ({
   const performSubmit = async (isCompleted) => {
     setIsSubmitting(true);
     try {
-      const result = await storePestResponse(
-        buildFormData(isCompleted),
-      ).unwrap();
+      const formData = await buildFormData(isCompleted);
+      const result = await storePestResponse(formData).unwrap();
       onSuccess?.(result);
       setConfirmOpen(false);
       handleClose();
@@ -403,7 +548,7 @@ const PestStartCheckingDialog = ({
     const { valid, errors: validationErrors } = await validateForm(
       isCompleted,
       {
-        date,
+        date: getTodayString(),
         pestGrid,
         otherObservations,
         questionnaireData,
@@ -431,7 +576,8 @@ const PestStartCheckingDialog = ({
     if (!viewMode) {
       setPestGrid({});
       setOtherObservations({});
-      setDate("");
+      setImages({});
+      setExistingImages({});
       setRemarks("");
       setNotes("");
       setErrors({});
@@ -464,6 +610,31 @@ const PestStartCheckingDialog = ({
         name: pest.name,
         total: getPestTotalScore(pest.name),
       }));
+
+  const renderPhotoButtons = (editKey, iconSize) => (
+    <div
+      style={{
+        display: "flex",
+        flexDirection: "column",
+        alignItems: "center",
+        gap: 4,
+      }}>
+      <button
+        type="button"
+        className="pest-sc__attach-btn"
+        onClick={() => triggerCamera(editKey)}>
+        <CameraAltIcon sx={{ fontSize: iconSize }} />
+        <span>Take photo</span>
+      </button>
+      <button
+        type="button"
+        className="pest-sc__attach-btn"
+        onClick={() => triggerGallery(editKey)}>
+        <PhotoLibraryIcon sx={{ fontSize: iconSize }} />
+        <span>Gallery</span>
+      </button>
+    </div>
+  );
 
   const renderSkeleton = () => (
     <div className="pest-sc__skeleton-wrap">
@@ -571,7 +742,7 @@ const PestStartCheckingDialog = ({
             <span>{getDialogTitle()}</span>
           </div>
           <span className="pest-sc__name-value">
-            {unitName} — {period} ({month}/{year})
+            {unitName} — {period} ({headerDate})
           </span>
           <IconButton
             size="small"
@@ -619,12 +790,6 @@ const PestStartCheckingDialog = ({
         {continueMode && batchEntry && !isFetching && (
           <div className="pest-sc__info-strip pest-sc__info-strip--draft">
             <div className="pest-sc__info-item">
-              <span className="pest-sc__info-label">Date</span>
-              <span className="pest-sc__info-value">
-                {formatDateOnly(getDisplayDate())}
-              </span>
-            </div>
-            <div className="pest-sc__info-item">
               <span className="pest-sc__info-label">Draft by</span>
               <span className="pest-sc__info-value">
                 {batchEntry.user ?? "—"}
@@ -661,12 +826,17 @@ const PestStartCheckingDialog = ({
                           Pest
                         </th>
                         <th
-                          className="pest-sc__th pest-sc__th--group"
+                          className="pest-sc__th pest-sc__th--group pest-sc__th--divider"
                           colSpan={otherObsItems.reduce(
                             (acc, item) => acc + (item.sub_items?.length ?? 0),
                             0,
                           )}>
                           Other Observation {!viewMode && <RequiredStar />}
+                        </th>
+                        <th
+                          className="pest-sc__th pest-sc__th--attachment"
+                          rowSpan={2}>
+                          Attachment
                         </th>
                       </tr>
                       <tr className="pest-sc__thead-row pest-sc__thead-row--sub">
@@ -684,9 +854,9 @@ const PestStartCheckingDialog = ({
                           item.sub_items?.map((sub, subIdx) => {
                             const isLastSub =
                               subIdx === item.sub_items.length - 1;
-                            const isLastItem =
-                              itemIdx === otherObsItems.length - 1;
-                            const addDivider = isLastSub && !isLastItem;
+                            // Divider after every observation group (incl. the last one,
+                            // since the Attachment column now follows it)
+                            const addDivider = isLastSub;
                             return (
                               <th
                                 key={`${item.name}__${sub.name}`}
@@ -716,101 +886,283 @@ const PestStartCheckingDialog = ({
                       </tr>
                     </thead>
                     <tbody>
-                      {inspectionAreas.map((area) => (
-                        <tr key={area.name} className="pest-sc__tr">
-                          <td className="pest-sc__td pest-sc__td--area-name">
-                            {area.name}
-                          </td>
-                          {pests.map((pest, idx) => {
-                            const key = `${area.name}__${pest.name}`;
-                            const hasError = !!errors[`grid__${key}`];
-                            const val = viewMode
-                              ? getViewGridValue(area.name, pest.name)
-                              : (pestGrid[key] ?? "");
-                            const isLastPest = idx === pests.length - 1;
-                            return (
-                              <td
-                                key={pest.name}
-                                ref={getFirstErrorRef(hasError)}
-                                className={`pest-sc__td pest-sc__td--input${hasError ? " pest-sc__td--error" : ""}${isLastPest ? " pest-sc__td--divider" : ""}`}>
-                                {viewMode ? (
-                                  <span className="pest-sc__score-display">
-                                    {val !== "" ? val : "—"}
-                                  </span>
-                                ) : (
-                                  <input
-                                    type="number"
-                                    min={0}
-                                    className={`pest-sc__score-input${hasError ? " pest-sc__score-input--error" : ""}`}
-                                    value={val}
-                                    onChange={(e) =>
-                                      handlePestScoreChange(
-                                        area.name,
-                                        pest.name,
-                                        e.target.value,
-                                      )
-                                    }
-                                    placeholder="0"
-                                  />
-                                )}
-                              </td>
-                            );
-                          })}
-                          {otherObsItems.map((item, itemIdx) =>
-                            item.sub_items?.map((sub, subIdx) => {
-                              const obsKey = `${area.name}__${item.name}`;
-                              const errorKey = `obs__${area.name}__${item.name}`;
-                              const hasError = !!errors[errorKey];
-                              const currentVal = viewMode
-                                ? getViewObsValue(area.name, item.name)
-                                : (otherObservations[obsKey] ?? null);
-                              const checked = currentVal === sub.name;
-                              const isLastSub =
-                                subIdx === item.sub_items.length - 1;
-                              const isLastItem =
-                                itemIdx === otherObsItems.length - 1;
-                              const addDivider = isLastSub && !isLastItem;
-                              const isFirstSub = subIdx === 0;
+                      {inspectionAreas.map((area) => {
+                        const viewImages = viewMode
+                          ? getViewImages(area.name)
+                          : [];
+                        const fileList = !viewMode
+                          ? (images[area.name] ?? [])
+                          : [];
+                        const existingFileList =
+                          !viewMode && continueMode
+                            ? (existingImages[area.name] ?? [])
+                            : [];
+
+                        return (
+                          <tr key={area.name} className="pest-sc__tr">
+                            <td className="pest-sc__td pest-sc__td--area-name">
+                              {area.name}
+                            </td>
+                            {pests.map((pest, idx) => {
+                              const key = `${area.name}__${pest.name}`;
+                              const hasError = !!errors[`grid__${key}`];
+                              const val = viewMode
+                                ? getViewGridValue(area.name, pest.name)
+                                : (pestGrid[key] ?? "");
+                              const isLastPest = idx === pests.length - 1;
                               return (
                                 <td
-                                  key={`${item.name}__${sub.name}`}
-                                  ref={getFirstErrorRef(
-                                    hasError && sub === item.sub_items[0],
-                                  )}
-                                  className={`pest-sc__td pest-sc__td--checkbox${hasError ? " pest-sc__td--error" : ""}${addDivider ? " pest-sc__td--divider" : ""}`}>
-                                  <label
-                                    className={`pest-sc__checkbox-label${viewMode ? " pest-sc__checkbox-label--readonly" : ""}`}>
-                                    <input
-                                      type="checkbox"
-                                      checked={checked}
-                                      onChange={
-                                        viewMode
-                                          ? undefined
-                                          : () =>
-                                              handleObsToggle(
-                                                area.name,
-                                                item.name,
-                                                sub.name,
-                                              )
-                                      }
-                                      readOnly={viewMode}
-                                      disabled={viewMode}
-                                      className="pest-sc__checkbox-input"
-                                    />
-                                    <span className="pest-sc__checkbox-box" />
-                                  </label>
-                                  {hasError && isFirstSub && (
-                                    <span className="pest-sc__inline-error pest-sc__inline-error--cell">
-                                      <ErrorOutlineIcon sx={{ fontSize: 10 }} />
-                                      {errors[errorKey]}
+                                  key={pest.name}
+                                  ref={getFirstErrorRef(hasError)}
+                                  className={`pest-sc__td pest-sc__td--input${hasError ? " pest-sc__td--error" : ""}${isLastPest ? " pest-sc__td--divider" : ""}`}>
+                                  {viewMode ? (
+                                    <span className="pest-sc__score-display">
+                                      {val !== "" ? val : "—"}
                                     </span>
+                                  ) : (
+                                    <input
+                                      type="number"
+                                      min={0}
+                                      className={`pest-sc__score-input${hasError ? " pest-sc__score-input--error" : ""}`}
+                                      value={val}
+                                      onChange={(e) =>
+                                        handlePestScoreChange(
+                                          area.name,
+                                          pest.name,
+                                          e.target.value,
+                                        )
+                                      }
+                                      placeholder="0"
+                                    />
                                   )}
                                 </td>
                               );
-                            }),
-                          )}
-                        </tr>
-                      ))}
+                            })}
+                            {otherObsItems.map((item, itemIdx) =>
+                              item.sub_items?.map((sub, subIdx) => {
+                                const obsKey = `${area.name}__${item.name}`;
+                                const errorKey = `obs__${area.name}__${item.name}`;
+                                const hasError = !!errors[errorKey];
+                                const currentVal = viewMode
+                                  ? getViewObsValue(area.name, item.name)
+                                  : (otherObservations[obsKey] ?? null);
+                                const checked = currentVal === sub.name;
+                                const isLastSub =
+                                  subIdx === item.sub_items.length - 1;
+                                // Divider after every observation group (incl. the last one,
+                                // since the Attachment column now follows it)
+                                const addDivider = isLastSub;
+                                const isFirstSub = subIdx === 0;
+                                return (
+                                  <td
+                                    key={`${item.name}__${sub.name}`}
+                                    ref={getFirstErrorRef(
+                                      hasError && sub === item.sub_items[0],
+                                    )}
+                                    className={`pest-sc__td pest-sc__td--checkbox${hasError ? " pest-sc__td--error" : ""}${addDivider ? " pest-sc__td--divider" : ""}`}>
+                                    <label
+                                      className={`pest-sc__checkbox-label${viewMode ? " pest-sc__checkbox-label--readonly" : ""}`}>
+                                      <input
+                                        type="checkbox"
+                                        checked={checked}
+                                        onChange={
+                                          viewMode
+                                            ? undefined
+                                            : () =>
+                                                handleObsToggle(
+                                                  area.name,
+                                                  item.name,
+                                                  sub.name,
+                                                )
+                                        }
+                                        readOnly={viewMode}
+                                        disabled={viewMode}
+                                        className="pest-sc__checkbox-input"
+                                      />
+                                      <span className="pest-sc__checkbox-box" />
+                                    </label>
+                                    {hasError && isFirstSub && (
+                                      <span className="pest-sc__inline-error pest-sc__inline-error--cell">
+                                        <ErrorOutlineIcon
+                                          sx={{ fontSize: 10 }}
+                                        />
+                                        {errors[errorKey]}
+                                      </span>
+                                    )}
+                                  </td>
+                                );
+                              }),
+                            )}
+
+                            {/* Attachment (always optional) */}
+                            <td className="pest-sc__td pest-sc__td--attachment">
+                              {viewMode ? (
+                                viewImages.length > 0 ? (
+                                  <div className="pest-sc__attach-file-list">
+                                    {viewImages.map((url, i) => (
+                                      <div
+                                        key={i}
+                                        className="pest-sc__attach-file-row">
+                                        <Tooltip
+                                          title={getAttachmentFilename(url, i)}
+                                          placement="top">
+                                          <span className="pest-sc__attach-file-name">
+                                            {getAttachmentFilename(url, i)}
+                                          </span>
+                                        </Tooltip>
+                                        <Tooltip
+                                          title="View photo"
+                                          placement="top">
+                                          <IconButton
+                                            size="small"
+                                            className="pest-sc__attach-eye"
+                                            onClick={() =>
+                                              openPreview(viewImages, i)
+                                            }>
+                                            <VisibilityIcon
+                                              sx={{ fontSize: 13 }}
+                                            />
+                                          </IconButton>
+                                        </Tooltip>
+                                      </div>
+                                    ))}
+                                  </div>
+                                ) : (
+                                  <span className="pest-sc__no-attach">—</span>
+                                )
+                              ) : (
+                                <>
+                                  <input
+                                    type="file"
+                                    accept="image/*"
+                                    capture="environment"
+                                    style={{ display: "none" }}
+                                    ref={(el) =>
+                                      (cameraInputRefs.current[area.name] = el)
+                                    }
+                                    onChange={(e) =>
+                                      handleCameraCapture(
+                                        area.name,
+                                        e.target.files,
+                                      )
+                                    }
+                                  />
+                                  <input
+                                    type="file"
+                                    accept="image/*"
+                                    multiple
+                                    style={{ display: "none" }}
+                                    ref={(el) =>
+                                      (galleryInputRefs.current[area.name] = el)
+                                    }
+                                    onChange={(e) =>
+                                      handleCameraCapture(
+                                        area.name,
+                                        e.target.files,
+                                      )
+                                    }
+                                  />
+
+                                  {existingFileList.length > 0 ||
+                                  fileList.length > 0 ? (
+                                    <div className="pest-sc__attach-list">
+                                      {existingFileList.map((url, i) => (
+                                        <div
+                                          key={`existing-${i}`}
+                                          className="pest-sc__attach-item">
+                                          <Tooltip
+                                            title={getAttachmentFilename(
+                                              url,
+                                              i,
+                                            )}
+                                            placement="top">
+                                            <span className="pest-sc__attach-name">
+                                              {getAttachmentFilename(url, i)}
+                                            </span>
+                                          </Tooltip>
+                                          <Tooltip
+                                            title="Preview"
+                                            placement="top">
+                                            <IconButton
+                                              size="small"
+                                              className="pest-sc__attach-eye"
+                                              onClick={() =>
+                                                openPreview(existingFileList, i)
+                                              }>
+                                              <VisibilityIcon
+                                                sx={{ fontSize: 13 }}
+                                              />
+                                            </IconButton>
+                                          </Tooltip>
+                                          <IconButton
+                                            size="small"
+                                            className="pest-sc__attach-remove"
+                                            onClick={() =>
+                                              handleRemoveExistingImage(
+                                                area.name,
+                                                i,
+                                              )
+                                            }>
+                                            <DeleteOutlineIcon
+                                              sx={{ fontSize: 13 }}
+                                            />
+                                          </IconButton>
+                                        </div>
+                                      ))}
+
+                                      {fileList.map((file, i) => (
+                                        <div
+                                          key={`new-${i}`}
+                                          className="pest-sc__attach-item">
+                                          <Tooltip
+                                            title={file.name}
+                                            placement="top">
+                                            <span className="pest-sc__attach-name">
+                                              {file.name}
+                                            </span>
+                                          </Tooltip>
+                                          <Tooltip
+                                            title="Preview"
+                                            placement="top">
+                                            <IconButton
+                                              size="small"
+                                              className="pest-sc__attach-eye"
+                                              onClick={() => {
+                                                const urls = (
+                                                  images[area.name] ?? []
+                                                ).map((f) =>
+                                                  URL.createObjectURL(f),
+                                                );
+                                                openPreview(urls, i);
+                                              }}>
+                                              <VisibilityIcon
+                                                sx={{ fontSize: 13 }}
+                                              />
+                                            </IconButton>
+                                          </Tooltip>
+                                          <IconButton
+                                            size="small"
+                                            className="pest-sc__attach-remove"
+                                            onClick={() =>
+                                              handleRemoveImage(area.name, i)
+                                            }>
+                                            <DeleteOutlineIcon
+                                              sx={{ fontSize: 13 }}
+                                            />
+                                          </IconButton>
+                                        </div>
+                                      ))}
+                                      {renderPhotoButtons(area.name, 13)}
+                                    </div>
+                                  ) : (
+                                    renderPhotoButtons(area.name, 14)
+                                  )}
+                                </>
+                              )}
+                            </td>
+                          </tr>
+                        );
+                      })}
                     </tbody>
                   </table>
                 </div>
@@ -866,35 +1218,6 @@ const PestStartCheckingDialog = ({
               <div className="pest-sc__section">
                 <div className="pest-sc__section-header">Others</div>
                 <div className="pest-sc__others-body">
-                  <div className="pest-sc__others-row">
-                    <div className="pest-sc__others-field pest-sc__others-field--date">
-                      <span className="pest-sc__others-label">
-                        Date {!viewMode && <RequiredStar />}
-                      </span>
-                      {viewMode ? (
-                        <div className="pest-sc__date-display">
-                          {formatDateOnly(getDisplayDate())}
-                        </div>
-                      ) : (
-                        <input
-                          type="date"
-                          className={`pest-sc__date-input${errors.date ? " pest-sc__date-input--error" : ""}`}
-                          value={date}
-                          onChange={(e) => {
-                            setDate(e.target.value);
-                            clearFieldError("date");
-                          }}
-                        />
-                      )}
-                      {errors.date && (
-                        <span className="pest-sc__inline-error">
-                          <ErrorOutlineIcon sx={{ fontSize: 11 }} />
-                          {errors.date}
-                        </span>
-                      )}
-                    </div>
-                  </div>
-
                   <div className="pest-sc__others-field">
                     <span className="pest-sc__others-label">
                       Remarks for Observation
@@ -995,6 +1318,29 @@ const PestStartCheckingDialog = ({
                       )}
                     </div>
                   )}
+                  {signatory3 && (
+                    <div className="pest-sc__signatory-item">
+                      <span className="pest-sc__signatory-label">
+                        Reviewed by:
+                      </span>
+                      {signatory3.assess_image ? (
+                        <div className="pest-sc__signatory-img-box">
+                          <img
+                            src={signatory3.assess_image}
+                            alt="reviewed-by"
+                            className="pest-sc__signatory-img"
+                          />
+                        </div>
+                      ) : (
+                        <div className="pest-sc__signatory-img-box pest-sc__signatory-img-box--empty" />
+                      )}
+                      {signatory3.name && (
+                        <span className="pest-sc__signatory-name">
+                          {signatory3.name}
+                        </span>
+                      )}
+                    </div>
+                  )}
                 </div>
               )}
             </>
@@ -1047,6 +1393,13 @@ const PestStartCheckingDialog = ({
           )}
         </DialogActions>
       </Dialog>
+
+      <COBSImagePreviewDialog
+        open={previewState.open}
+        onClose={closePreview}
+        images={previewState.images}
+        initialIndex={previewState.index}
+      />
 
       <ConfirmDialog
         open={confirmOpen}

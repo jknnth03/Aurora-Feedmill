@@ -7,8 +7,12 @@ import Button from "@mui/material/Button";
 import CloseIcon from "@mui/icons-material/Close";
 import GppMaybeIcon from "@mui/icons-material/GppMaybe";
 import CheckCircleIcon from "@mui/icons-material/CheckCircle";
+import VisibilityIcon from "@mui/icons-material/Visibility";
+import Tooltip from "@mui/material/Tooltip";
 import { useApproveBirdsApprovalMutation } from "../../../features/api/approval/birdsApproval";
 import ConfirmDialog from "../../../reusable-components/comfirm-dialog/ConfirmDialog";
+// NOTE: adjust this path depending on where COBSImagePreviewDialog lives
+import COBSImagePreviewDialog from "../../cobs/COBSImagePreviewDialog";
 import "./BirdsApprovalModal.scss";
 
 const INFESTATION_LEVELS = ["Low", "Average", "Moderate"];
@@ -34,6 +38,24 @@ const getWastage = (responses, areaName) => {
     }
   }
   return "—";
+};
+
+const getResponseImages = (responses, areaName) => {
+  if (!responses) return [];
+  for (const r of responses) {
+    const raw = r?.response ?? r;
+    if (raw?.inspection_area === areaName) {
+      return r?.images ?? raw?.images ?? [];
+    }
+  }
+  return [];
+};
+
+const getAttachmentFilename = (url, i) => {
+  if (!url) return `photo-${i + 1}`;
+  return (
+    decodeURIComponent(url.split("/").pop().split("?")[0]) || `photo-${i + 1}`
+  );
 };
 
 const dataUrlToFile = (dataUrl, filename) => {
@@ -72,6 +94,11 @@ const BirdsApprovalModal = ({
     useApproveBirdsApprovalMutation();
 
   const [confirmOpen, setConfirmOpen] = useState(false);
+  const [previewState, setPreviewState] = useState({
+    open: false,
+    images: [],
+    index: 0,
+  });
 
   if (!batchEntry) return null;
 
@@ -84,6 +111,10 @@ const BirdsApprovalModal = ({
         .filter(Boolean),
     ),
   ];
+
+  const openPreview = (imgs, idx) =>
+    setPreviewState({ open: true, images: imgs, index: idx });
+  const closePreview = () => setPreviewState((p) => ({ ...p, open: false }));
 
   const handleAcknowledgeClick = () => {
     setConfirmOpen(true);
@@ -107,8 +138,7 @@ const BirdsApprovalModal = ({
 
     approveBirdsApproval({
       batch_no: batchEntry.batch_no,
-      approver_id: approverId,
-      approvers: [{ id: approverId, name: approverName }],
+      approver_name: approverName,
       signatureFile,
     })
       .unwrap()
@@ -171,6 +201,7 @@ const BirdsApprovalModal = ({
                   <th className="birdsam__th birdsam__th--group">
                     Identify Entry Points
                   </th>
+                  <th className="birdsam__th birdsam__th--group">Attachment</th>
                 </tr>
                 <tr className="birdsam__thead-row birdsam__thead-row--sub">
                   <th className="birdsam__th birdsam__th--area-placeholder" />
@@ -179,6 +210,7 @@ const BirdsApprovalModal = ({
                       {lvl}
                     </th>
                   ))}
+                  <th className="birdsam__th birdsam__th--col birdsam__th--wide" />
                   <th className="birdsam__th birdsam__th--col birdsam__th--wide" />
                   <th className="birdsam__th birdsam__th--col birdsam__th--wide" />
                   <th className="birdsam__th birdsam__th--col birdsam__th--wide" />
@@ -202,6 +234,7 @@ const BirdsApprovalModal = ({
                     "entry_points",
                   );
                   const wastage = getWastage(responses, areaName);
+                  const areaImages = getResponseImages(responses, areaName);
 
                   return (
                     <tr key={areaName} className="birdsam__tr">
@@ -236,6 +269,33 @@ const BirdsApprovalModal = ({
                         <span className="birdsam__text-display">
                           {entryPoints || "—"}
                         </span>
+                      </td>
+                      <td className="birdsam__td birdsam__td--attachment">
+                        {areaImages.length > 0 ? (
+                          <div className="birdsam__attach-file-list">
+                            {areaImages.map((url, i) => (
+                              <div key={i} className="birdsam__attach-file-row">
+                                <Tooltip
+                                  title={getAttachmentFilename(url, i)}
+                                  placement="top">
+                                  <span className="birdsam__attach-file-name">
+                                    {getAttachmentFilename(url, i)}
+                                  </span>
+                                </Tooltip>
+                                <Tooltip title="View photo" placement="top">
+                                  <IconButton
+                                    size="small"
+                                    className="birdsam__attach-eye"
+                                    onClick={() => openPreview(areaImages, i)}>
+                                    <VisibilityIcon sx={{ fontSize: 13 }} />
+                                  </IconButton>
+                                </Tooltip>
+                              </div>
+                            ))}
+                          </div>
+                        ) : (
+                          <span className="birdsam__no-attach">—</span>
+                        )}
                       </td>
                     </tr>
                   );
@@ -298,6 +358,13 @@ const BirdsApprovalModal = ({
         cancelLabel="Cancel"
         isLoading={isApproving}
         confirmVariant="primary"
+      />
+
+      <COBSImagePreviewDialog
+        open={previewState.open}
+        onClose={closePreview}
+        images={previewState.images}
+        initialIndex={previewState.index}
       />
     </Dialog>
   );

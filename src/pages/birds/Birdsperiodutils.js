@@ -78,6 +78,11 @@ export const getLatestEntry = (entries) => {
  *   is_null($signatory2), is_null($signatory3) => 'For Approval',
  *   default => 'Done',
  *
+ * NOTE: the birds payload now exposes its approvers through `steps`
+ * (type "approve") instead of signatory_1/2/3, so for "birds" the status
+ * is derived from those steps first. The signatory_2 / signatory_3 check
+ * is kept only as a fallback for payloads that don't include `steps`.
+ *
  * `section` should be one of "birds", "pests", "cobs", etc. — pass it in
  * from the caller (each module knows its own section).
  *
@@ -85,6 +90,21 @@ export const getLatestEntry = (entries) => {
  *   "Pending" | "Saved as Draft" | "For Acknowledgement" |
  *   "For Approval" | "Done"
  */
+
+// A step counts as finished when its status is "done", or when every
+// assignee on it has already acted (decision "approved").
+const isStepDone = (step) => {
+  if (!step) return false;
+  if (String(step.status ?? "").toLowerCase() === "done") return true;
+  const assignees = Array.isArray(step.assignees) ? step.assignees : [];
+  return (
+    assignees.length > 0 &&
+    assignees.every(
+      (a) => String(a?.decision ?? "").toLowerCase() === "approved",
+    )
+  );
+};
+
 export const getWeekStatus = (entries, section) => {
   const latest = getLatestEntry(entries);
   if (!latest) return "Pending";
@@ -111,6 +131,15 @@ export const getWeekStatus = (entries, section) => {
   if (parentResponseId != null) return "Done";
 
   if (section === "birds") {
+    // Preferred: derive from the approve steps returned by the API.
+    const approveSteps = (latest.steps ?? []).filter(
+      (s) => s?.type === "approve",
+    );
+    if (approveSteps.length > 0) {
+      return approveSteps.every(isStepDone) ? "Done" : "For Approval";
+    }
+
+    // Fallback: legacy signatory-based payload.
     return signatory2 == null || signatory3 == null ? "For Approval" : "Done";
   }
 

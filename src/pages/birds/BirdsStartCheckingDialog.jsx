@@ -5,11 +5,16 @@ import DialogContent from "@mui/material/DialogContent";
 import DialogActions from "@mui/material/DialogActions";
 import IconButton from "@mui/material/IconButton";
 import Button from "@mui/material/Button";
+import Tooltip from "@mui/material/Tooltip";
 import Skeleton from "@mui/material/Skeleton";
 import CloseIcon from "@mui/icons-material/Close";
 import ChecklistIcon from "@mui/icons-material/Checklist";
 import ErrorOutlineIcon from "@mui/icons-material/ErrorOutline";
 import ArrowDropDownIcon from "@mui/icons-material/ArrowDropDown";
+import VisibilityIcon from "@mui/icons-material/Visibility";
+import DeleteOutlineIcon from "@mui/icons-material/DeleteOutline";
+import CameraAltIcon from "@mui/icons-material/CameraAlt";
+import PhotoLibraryIcon from "@mui/icons-material/PhotoLibrary";
 import {
   useGetBirdsQuestionnaireTemplateQuery,
   useCreateBirdMutation,
@@ -19,6 +24,11 @@ import "./BirdsStartCheckingDialog.scss";
 import { useGetWastagesQuery } from "../../features/api/masterlist/wastagesApi";
 import { useGetInfestationLevelsQuery } from "../../features/api/masterlist/infestationLevelApi";
 import ConfirmDialog from "../../reusable-components/comfirm-dialog/ConfirmDialog";
+// NOTE: adjust this path depending on where COBSImagePreviewDialog lives
+import COBSImagePreviewDialog from "../cobs/COBSImagePreviewDialog";
+
+const MAX_IMAGE_EDGE = 1600;
+const IMAGE_QUALITY = 0.8;
 
 const formatDateTime = (raw) => {
   if (!raw) return "—";
@@ -80,11 +90,50 @@ const clampDateToRange = (dateStr, min, max) => {
 const isLowLevel = (level) =>
   typeof level === "string" && level.toLowerCase() === "low";
 
+const getStepAssignee = (step) => step?.assignees?.[0] ?? null;
+
+const getAttachmentFilename = (url, i) => {
+  if (!url) return `photo-${i + 1}`;
+  return (
+    decodeURIComponent(url.split("/").pop().split("?")[0]) || `photo-${i + 1}`
+  );
+};
+
+const compressImage = async (file) => {
+  if (!file.type?.startsWith("image/")) return file;
+  try {
+    const bitmap = await createImageBitmap(file);
+    const scale = Math.min(
+      1,
+      MAX_IMAGE_EDGE / Math.max(bitmap.width, bitmap.height),
+    );
+    const canvas = document.createElement("canvas");
+    canvas.width = Math.round(bitmap.width * scale);
+    canvas.height = Math.round(bitmap.height * scale);
+    canvas
+      .getContext("2d")
+      .drawImage(bitmap, 0, 0, canvas.width, canvas.height);
+    bitmap.close?.();
+    const blob = await new Promise((resolve) =>
+      canvas.toBlob(resolve, "image/jpeg", IMAGE_QUALITY),
+    );
+    if (!blob) return file;
+    const uniqueName =
+      typeof crypto !== "undefined" && crypto.randomUUID
+        ? crypto.randomUUID()
+        : `${Date.now()}-${Math.random().toString(36).slice(2, 10)}`;
+    return new File([blob], `${uniqueName}.jpg`, { type: "image/jpeg" });
+  } catch {
+    return file;
+  }
+};
+
 const buildDraftState = (questionnaireData, responses = []) => {
   const infestationLevel = {};
   const treatmentDose = {};
   const entryPoints = {};
   const wastageSelection = {};
+  const existingImages = {};
 
   const inspectionAreas =
     questionnaireData?.items?.find((s) => s.name === "Inspection Areas")
@@ -108,9 +157,19 @@ const buildDraftState = (questionnaireData, responses = []) => {
       wastageSelection[areaName] =
         typeof first === "string" ? first : (first?.name ?? "");
     }
+    const imgs = resp?.images ?? raw?.images ?? [];
+    if (Array.isArray(imgs) && imgs.length > 0) {
+      existingImages[areaName] = imgs;
+    }
   });
 
-  return { infestationLevel, treatmentDose, entryPoints, wastageSelection };
+  return {
+    infestationLevel,
+    treatmentDose,
+    entryPoints,
+    wastageSelection,
+    existingImages,
+  };
 };
 
 const skeletonSx = {
@@ -223,14 +282,24 @@ const BirdsStartCheckingDialog = ({
   const [treatmentDose, setTreatmentDose] = useState({});
   const [entryPoints, setEntryPoints] = useState({});
   const [wastageSelection, setWastageSelection] = useState({});
+  const [images, setImages] = useState({});
+  const [existingImages, setExistingImages] = useState({});
   const [othersDate, setOthersDate] = useState(getTodayString());
+  const [companion, setCompanion] = useState("");
   const [remarks, setRemarks] = useState("");
   const [errors, setErrors] = useState({});
   const [submitAttempted, setSubmitAttempted] = useState(false);
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [confirmOpen, setConfirmOpen] = useState(false);
+  const [previewState, setPreviewState] = useState({
+    open: false,
+    images: [],
+    index: 0,
+  });
 
   const firstErrorRef = useRef(null);
+  const cameraInputRefs = useRef({});
+  const galleryInputRefs = useRef({});
 
   const { data, isFetching } = useGetBirdsQuestionnaireTemplateQuery(
     checklistId,
@@ -256,8 +325,19 @@ const BirdsStartCheckingDialog = ({
 
   const preparedName = batchEntry?.user ?? null;
   const preparedSignature = batchEntry?.user_signatory ?? null;
-  const signatory2 = batchEntry?.signatory_2 ?? null;
-  const signatory3 = batchEntry?.signatory_3 ?? null;
+
+  const approveSteps = (batchEntry?.steps ?? [])
+    .filter((s) => s.type === "approve")
+    .sort((a, b) => a.order - b.order);
+  const approver1 = getStepAssignee(approveSteps[0]);
+  const approver2 = getStepAssignee(approveSteps[1]);
+
+  const signatory2 = approver1
+    ? { name: approver1.name, approve_image: approver1.signature_image }
+    : null;
+  const signatory3 = approver2
+    ? { name: approver2.name, assess_image: approver2.signature_image }
+    : null;
   const hasSignatories = preparedSignature || signatory2 || signatory3;
 
   useEffect(() => {
@@ -278,6 +358,8 @@ const BirdsStartCheckingDialog = ({
       setTreatmentDose(draft.treatmentDose);
       setEntryPoints(draft.entryPoints);
       setWastageSelection(draft.wastageSelection);
+      setExistingImages(draft.existingImages);
+      setImages({});
       setOthersDate(
         clampDateToRange(
           batchEntry.start_at ?? getTodayString(),
@@ -285,6 +367,7 @@ const BirdsStartCheckingDialog = ({
           periodDateRange.max,
         ),
       );
+      setCompanion(batchEntry.evaluator ?? batchEntry.companion ?? "");
       setRemarks(batchEntry.remarks ?? "");
     } else if (!continueMode) {
       const initWastage = {};
@@ -295,6 +378,8 @@ const BirdsStartCheckingDialog = ({
       setTreatmentDose({});
       setEntryPoints({});
       setWastageSelection(initWastage);
+      setImages({});
+      setExistingImages({});
       setOthersDate(
         clampDateToRange(
           getTodayString(),
@@ -302,6 +387,7 @@ const BirdsStartCheckingDialog = ({
           periodDateRange.max,
         ),
       );
+      setCompanion("");
       setRemarks("");
     }
   }, [open, continueMode, batchEntry, questionnaireData, viewMode]);
@@ -402,6 +488,46 @@ const BirdsStartCheckingDialog = ({
     );
   };
 
+  // Attachment handlers (always optional, no validation)
+  const handleCameraCapture = (key, files) => {
+    if (!files || files.length === 0) return;
+
+    setImages((prev) => ({
+      ...prev,
+      [key]: [...(prev[key] ?? []), ...Array.from(files)],
+    }));
+  };
+
+  const triggerCamera = (key) => {
+    if (cameraInputRefs.current[key]) {
+      cameraInputRefs.current[key].value = "";
+    }
+    cameraInputRefs.current[key]?.click();
+  };
+
+  const triggerGallery = (key) => {
+    if (galleryInputRefs.current[key]) {
+      galleryInputRefs.current[key].value = "";
+    }
+    galleryInputRefs.current[key]?.click();
+  };
+
+  const handleRemoveImage = (key, idx) =>
+    setImages((prev) => ({
+      ...prev,
+      [key]: prev[key].filter((_, i) => i !== idx),
+    }));
+
+  const handleRemoveExistingImage = (key, idx) =>
+    setExistingImages((prev) => ({
+      ...prev,
+      [key]: prev[key].filter((_, i) => i !== idx),
+    }));
+
+  const openPreview = (imgs, idx) =>
+    setPreviewState({ open: true, images: imgs, index: idx });
+  const closePreview = () => setPreviewState((p) => ({ ...p, open: false }));
+
   const getViewInfestation = (areaName) => {
     if (!batchEntry?.responses) return null;
     for (const r of batchEntry.responses) {
@@ -444,7 +570,18 @@ const BirdsStartCheckingDialog = ({
     return "";
   };
 
-  const buildFormData = (isCompleted) => {
+  const getViewImages = (areaName) => {
+    if (!batchEntry?.responses) return [];
+    for (const r of batchEntry.responses) {
+      const raw = r?.response ?? r;
+      if (raw?.inspection_area === areaName) {
+        return r?.images ?? raw?.images ?? [];
+      }
+    }
+    return [];
+  };
+
+  const buildFormData = async (isCompleted) => {
     const formData = new FormData();
     formData.append("checklist_id", checklistId);
     formData.append("unit_id", unitId ?? "");
@@ -456,9 +593,10 @@ const BirdsStartCheckingDialog = ({
       "batch_no",
       continueMode ? (batchEntry?.batch_no ?? "") : "",
     );
+    formData.append("evaluator_name", companion.trim());
     formData.append("remarks", remarks);
 
-    inspectionAreas.forEach((area, index) => {
+    for (const [index, area] of inspectionAreas.entries()) {
       const selected = wastageSelection[area.name] ?? "";
       const wastageList = selected ? [selected] : [];
       const level = infestationLevel[area.name] ?? "";
@@ -474,7 +612,14 @@ const BirdsStartCheckingDialog = ({
           wastage: wastageList,
         }),
       );
-    });
+
+      // Same payload shape as COBS: image[rowIndex][fileIdx]
+      const files = images[area.name] ?? [];
+      for (let fileIdx = 0; fileIdx < files.length; fileIdx++) {
+        const compressed = await compressImage(files[fileIdx]);
+        formData.append(`image[${index}][${fileIdx}]`, compressed);
+      }
+    }
 
     return formData;
   };
@@ -507,7 +652,8 @@ const BirdsStartCheckingDialog = ({
   const executeSubmit = async (isCompleted) => {
     setIsSubmitting(true);
     try {
-      const result = await createBird(buildFormData(isCompleted)).unwrap();
+      const formData = await buildFormData(isCompleted);
+      const result = await createBird(formData).unwrap();
       onSuccess?.(result);
       handleClose();
     } catch {
@@ -528,7 +674,10 @@ const BirdsStartCheckingDialog = ({
       setTreatmentDose({});
       setEntryPoints({});
       setWastageSelection({});
+      setImages({});
+      setExistingImages({});
       setOthersDate(getTodayString());
+      setCompanion("");
       setRemarks("");
       setErrors({});
       setSubmitAttempted(false);
@@ -550,6 +699,31 @@ const BirdsStartCheckingDialog = ({
     }
     return null;
   };
+
+  const renderPhotoButtons = (editKey, iconSize) => (
+    <div
+      style={{
+        display: "flex",
+        flexDirection: "column",
+        alignItems: "center",
+        gap: 4,
+      }}>
+      <button
+        type="button"
+        className="birds-sc__attach-btn"
+        onClick={() => triggerCamera(editKey)}>
+        <CameraAltIcon sx={{ fontSize: iconSize }} />
+        <span>Take photo</span>
+      </button>
+      <button
+        type="button"
+        className="birds-sc__attach-btn"
+        onClick={() => triggerGallery(editKey)}>
+        <PhotoLibraryIcon sx={{ fontSize: iconSize }} />
+        <span>Gallery</span>
+      </button>
+    </div>
+  );
 
   const renderSkeleton = () => (
     <div className="birds-sc__skeleton-wrap">
@@ -691,6 +865,9 @@ const BirdsStartCheckingDialog = ({
                         <th className="birds-sc__th birds-sc__th--group">
                           Identify Entry Points
                         </th>
+                        <th className="birds-sc__th birds-sc__th--group">
+                          Attachment
+                        </th>
                       </tr>
                       <tr className="birds-sc__thead-row birds-sc__thead-row--sub">
                         <th className="birds-sc__th birds-sc__th--area-placeholder" />
@@ -714,6 +891,7 @@ const BirdsStartCheckingDialog = ({
                             </div>
                           </th>
                         ))}
+                        <th className="birds-sc__th birds-sc__th--col birds-sc__th--wide" />
                         <th className="birds-sc__th birds-sc__th--col birds-sc__th--wide" />
                         <th className="birds-sc__th birds-sc__th--col birds-sc__th--wide" />
                         <th className="birds-sc__th birds-sc__th--col birds-sc__th--wide" />
@@ -741,6 +919,17 @@ const BirdsStartCheckingDialog = ({
                           : (wastageSelection[area.name] ?? "");
                         const isDisabled =
                           !viewMode && isLowLevel(currentInfestation);
+
+                        const viewImages = viewMode
+                          ? getViewImages(area.name)
+                          : [];
+                        const fileList = !viewMode
+                          ? (images[area.name] ?? [])
+                          : [];
+                        const existingFileList =
+                          !viewMode && continueMode
+                            ? (existingImages[area.name] ?? [])
+                            : [];
 
                         return (
                           <tr key={area.name} className="birds-sc__tr">
@@ -876,6 +1065,173 @@ const BirdsStartCheckingDialog = ({
                                 </>
                               )}
                             </td>
+
+                            {/* Attachment (always optional, not affected by Low level) */}
+                            <td className="birds-sc__td birds-sc__td--attachment">
+                              {viewMode ? (
+                                viewImages.length > 0 ? (
+                                  <div className="birds-sc__attach-file-list">
+                                    {viewImages.map((url, i) => (
+                                      <div
+                                        key={i}
+                                        className="birds-sc__attach-file-row">
+                                        <Tooltip
+                                          title={getAttachmentFilename(url, i)}
+                                          placement="top">
+                                          <span className="birds-sc__attach-file-name">
+                                            {getAttachmentFilename(url, i)}
+                                          </span>
+                                        </Tooltip>
+                                        <Tooltip
+                                          title="View photo"
+                                          placement="top">
+                                          <IconButton
+                                            size="small"
+                                            className="birds-sc__attach-eye"
+                                            onClick={() =>
+                                              openPreview(viewImages, i)
+                                            }>
+                                            <VisibilityIcon
+                                              sx={{ fontSize: 13 }}
+                                            />
+                                          </IconButton>
+                                        </Tooltip>
+                                      </div>
+                                    ))}
+                                  </div>
+                                ) : (
+                                  <span className="birds-sc__no-attach">—</span>
+                                )
+                              ) : (
+                                <>
+                                  <input
+                                    type="file"
+                                    accept="image/*"
+                                    capture="environment"
+                                    style={{ display: "none" }}
+                                    ref={(el) =>
+                                      (cameraInputRefs.current[area.name] = el)
+                                    }
+                                    onChange={(e) =>
+                                      handleCameraCapture(
+                                        area.name,
+                                        e.target.files,
+                                      )
+                                    }
+                                  />
+                                  <input
+                                    type="file"
+                                    accept="image/*"
+                                    multiple
+                                    style={{ display: "none" }}
+                                    ref={(el) =>
+                                      (galleryInputRefs.current[area.name] = el)
+                                    }
+                                    onChange={(e) =>
+                                      handleCameraCapture(
+                                        area.name,
+                                        e.target.files,
+                                      )
+                                    }
+                                  />
+
+                                  {existingFileList.length > 0 ||
+                                  fileList.length > 0 ? (
+                                    <div className="birds-sc__attach-list">
+                                      {existingFileList.map((url, i) => (
+                                        <div
+                                          key={`existing-${i}`}
+                                          className="birds-sc__attach-item">
+                                          <Tooltip
+                                            title={getAttachmentFilename(
+                                              url,
+                                              i,
+                                            )}
+                                            placement="top">
+                                            <span className="birds-sc__attach-name">
+                                              {getAttachmentFilename(url, i)}
+                                            </span>
+                                          </Tooltip>
+                                          <Tooltip
+                                            title="Preview"
+                                            placement="top">
+                                            <IconButton
+                                              size="small"
+                                              className="birds-sc__attach-eye"
+                                              onClick={() =>
+                                                openPreview(existingFileList, i)
+                                              }>
+                                              <VisibilityIcon
+                                                sx={{ fontSize: 13 }}
+                                              />
+                                            </IconButton>
+                                          </Tooltip>
+                                          <IconButton
+                                            size="small"
+                                            className="birds-sc__attach-remove"
+                                            onClick={() =>
+                                              handleRemoveExistingImage(
+                                                area.name,
+                                                i,
+                                              )
+                                            }>
+                                            <DeleteOutlineIcon
+                                              sx={{ fontSize: 13 }}
+                                            />
+                                          </IconButton>
+                                        </div>
+                                      ))}
+
+                                      {fileList.map((file, i) => (
+                                        <div
+                                          key={`new-${i}`}
+                                          className="birds-sc__attach-item">
+                                          <Tooltip
+                                            title={file.name}
+                                            placement="top">
+                                            <span className="birds-sc__attach-name">
+                                              {file.name}
+                                            </span>
+                                          </Tooltip>
+                                          <Tooltip
+                                            title="Preview"
+                                            placement="top">
+                                            <IconButton
+                                              size="small"
+                                              className="birds-sc__attach-eye"
+                                              onClick={() => {
+                                                const urls = (
+                                                  images[area.name] ?? []
+                                                ).map((f) =>
+                                                  URL.createObjectURL(f),
+                                                );
+                                                openPreview(urls, i);
+                                              }}>
+                                              <VisibilityIcon
+                                                sx={{ fontSize: 13 }}
+                                              />
+                                            </IconButton>
+                                          </Tooltip>
+                                          <IconButton
+                                            size="small"
+                                            className="birds-sc__attach-remove"
+                                            onClick={() =>
+                                              handleRemoveImage(area.name, i)
+                                            }>
+                                            <DeleteOutlineIcon
+                                              sx={{ fontSize: 13 }}
+                                            />
+                                          </IconButton>
+                                        </div>
+                                      ))}
+                                      {renderPhotoButtons(area.name, 13)}
+                                    </div>
+                                  ) : (
+                                    renderPhotoButtons(area.name, 14)
+                                  )}
+                                </>
+                              )}
+                            </td>
                           </tr>
                         );
                       })}
@@ -887,31 +1243,56 @@ const BirdsStartCheckingDialog = ({
               <div className="birds-sc__section birds-sc__section--others">
                 <div className="birds-sc__section-header">Others</div>
                 <div className="birds-sc__others-body">
-                  <div className="birds-sc__others-field">
-                    <label className="birds-sc__others-label">Date</label>
-                    {viewMode ? (
-                      <span className="birds-sc__text-display">
-                        {batchEntry?.start_at
-                          ? new Date(batchEntry.start_at).toLocaleDateString(
-                              "en-PH",
-                              {
-                                month: "short",
-                                day: "numeric",
-                                year: "numeric",
-                              },
-                            )
-                          : "—"}
-                      </span>
-                    ) : (
-                      <input
-                        type="date"
-                        className="birds-sc__text-input birds-sc__text-input--date"
-                        value={othersDate}
-                        min={periodDateRange.min ?? undefined}
-                        max={periodDateRange.max ?? undefined}
-                        onChange={(e) => handleOthersDateChange(e.target.value)}
-                      />
-                    )}
+                  <div className="birds-sc__others-row">
+                    <div className="birds-sc__others-field birds-sc__others-field--half">
+                      <label className="birds-sc__others-label">Date</label>
+                      {viewMode ? (
+                        <span className="birds-sc__text-display">
+                          {batchEntry?.start_at
+                            ? new Date(batchEntry.start_at).toLocaleDateString(
+                                "en-PH",
+                                {
+                                  month: "short",
+                                  day: "numeric",
+                                  year: "numeric",
+                                },
+                              )
+                            : "—"}
+                        </span>
+                      ) : (
+                        <input
+                          type="date"
+                          className="birds-sc__text-input birds-sc__text-input--date"
+                          value={othersDate}
+                          min={periodDateRange.min ?? undefined}
+                          max={periodDateRange.max ?? undefined}
+                          onChange={(e) =>
+                            handleOthersDateChange(e.target.value)
+                          }
+                        />
+                      )}
+                    </div>
+
+                    <div className="birds-sc__others-field birds-sc__others-field--half">
+                      <label className="birds-sc__others-label">
+                        Companion
+                      </label>
+                      {viewMode ? (
+                        <span className="birds-sc__text-display">
+                          {batchEntry?.evaluator ||
+                            batchEntry?.companion ||
+                            "—"}
+                        </span>
+                      ) : (
+                        <input
+                          type="text"
+                          className="birds-sc__text-input"
+                          placeholder="Enter companion name"
+                          value={companion}
+                          onChange={(e) => setCompanion(e.target.value)}
+                        />
+                      )}
+                    </div>
                   </div>
 
                   <div className="birds-sc__others-field birds-sc__others-field--remarks">
@@ -1061,6 +1442,13 @@ const BirdsStartCheckingDialog = ({
           )}
         </DialogActions>
       </Dialog>
+
+      <COBSImagePreviewDialog
+        open={previewState.open}
+        onClose={closePreview}
+        images={previewState.images}
+        initialIndex={previewState.index}
+      />
 
       <ConfirmDialog
         open={confirmOpen}

@@ -8,13 +8,17 @@ import Tooltip from "@mui/material/Tooltip";
 import CloseIcon from "@mui/icons-material/Close";
 import GppMaybeIcon from "@mui/icons-material/GppMaybe";
 import CheckCircleIcon from "@mui/icons-material/CheckCircle";
+import CancelIcon from "@mui/icons-material/Cancel";
 import ImageIcon from "@mui/icons-material/Image";
 import DrawIcon from "@mui/icons-material/Draw";
 import ChecklistIcon from "@mui/icons-material/Checklist";
 import COBSApprovalImagePreviewDialog from "./COBSApprovalImagePreviewDialog";
 import ConfirmDialog from "../../../reusable-components/comfirm-dialog/ConfirmDialog";
 import COBSStartCheckingDialog from "../../cobs/COBSStartCheckingDialog";
-import { useApproveCobApprovalMutation } from "../../../features/api/approval/cobsApproval";
+import {
+  useApproveCobApprovalMutation,
+  useRejectCobApprovalMutation,
+} from "../../../features/api/approval/cobsApproval";
 import "./COBSApprovalModal.scss";
 
 const formatDate = (dateStr) => {
@@ -72,7 +76,15 @@ const getLoggedInUser = () => {
   }
 };
 
-const COBSApprovalModal = ({ open, onClose, batchEntry = null, onApprove }) => {
+const getStepAssignee = (step) => step?.assignees?.[0] ?? null;
+
+const COBSApprovalModal = ({
+  open,
+  onClose,
+  batchEntry = null,
+  onApprove,
+  onReject,
+}) => {
   const [previewState, setPreviewState] = useState({
     open: false,
     images: [],
@@ -82,25 +94,46 @@ const COBSApprovalModal = ({ open, onClose, batchEntry = null, onApprove }) => {
   const [signaturePreviewOpen, setSignaturePreviewOpen] = useState(false);
   const [viewChecklistOpen, setViewChecklistOpen] = useState(false);
   const [isAcknowledging, setIsAcknowledging] = useState(false);
+  const [rejectDialogOpen, setRejectDialogOpen] = useState(false);
+  const [isRejectingFlow, setIsRejectingFlow] = useState(false);
 
   const [approveCobApproval, { isLoading: isApproving }] =
     useApproveCobApprovalMutation();
+  const [rejectCobApproval, { isLoading: isRejecting }] =
+    useRejectCobApprovalMutation();
 
   useEffect(() => {
     if (!open) {
       setIsAcknowledging(false);
+      setIsRejectingFlow(false);
+      setRejectDialogOpen(false);
     }
   }, [open]);
 
   if (!batchEntry) return null;
 
-  const isBusy = isApproving || isAcknowledging;
+  const isBusy =
+    isApproving || isAcknowledging || isRejecting || isRejectingFlow;
 
-  const signatureDataUrl = batchEntry.signatory_1?.evaluate_image ?? null;
-  const signatoryName = batchEntry.signatory_1?.name ?? null;
+  const steps = batchEntry.steps ?? [];
+  const evaluateStep = steps.find((s) => s.type === "evaluate");
+  const approveSteps = steps
+    .filter((s) => s.type === "approve")
+    .sort((a, b) => a.order - b.order);
 
-  const signatory2 = batchEntry.signatory_2 ?? null;
-  const signatory3 = batchEntry.signatory_3 ?? null;
+  const evaluator = getStepAssignee(evaluateStep);
+  const approver1 = getStepAssignee(approveSteps[0]);
+  const approver2 = getStepAssignee(approveSteps[1]);
+
+  const signatureDataUrl = evaluator?.signature_image ?? null;
+  const signatoryName = evaluator?.name ?? null;
+
+  const signatory2 = approver1
+    ? { name: approver1.name, approve_image: approver1.signature_image }
+    : null;
+  const signatory3 = approver2
+    ? { name: approver2.name, assess_image: approver2.signature_image }
+    : null;
 
   const allImages = batchEntry.responses
     ? batchEntry.responses
@@ -144,8 +177,7 @@ const COBSApprovalModal = ({ open, onClose, batchEntry = null, onApprove }) => {
 
     approveCobApproval({
       batch_no: batchEntry.batch_no,
-      approver_id: approverId,
-      approvers: [{ id: approverId, name: approverName }],
+      approver_name: approverName,
       signatureFile,
     })
       .unwrap()
@@ -155,6 +187,41 @@ const COBSApprovalModal = ({ open, onClose, batchEntry = null, onApprove }) => {
       .catch((err) => {
         console.error("Acknowledge failed:", err);
         setIsAcknowledging(false);
+      });
+  };
+
+  const handleOpenReject = () => {
+    setRejectDialogOpen(true);
+  };
+
+  const handleCloseReject = () => {
+    if (isBusy) return;
+    setRejectDialogOpen(false);
+  };
+
+  const handleReject = (remarks) => {
+    if (!batchEntry) return;
+    const trimmedRemarks = (remarks ?? "").trim();
+    if (!trimmedRemarks) return;
+
+    setIsRejectingFlow(true);
+    setRejectDialogOpen(false);
+
+    const loggedInUser = getLoggedInUser();
+    const approverId = batchEntry.approver_id ?? loggedInUser?.id ?? 1;
+
+    rejectCobApproval({
+      batch_no: batchEntry.batch_no,
+      approver_id: approverId,
+      remarks: trimmedRemarks,
+    })
+      .unwrap()
+      .then(() => {
+        onReject?.(batchEntry);
+      })
+      .catch((err) => {
+        console.error("Reject failed:", err);
+        setIsRejectingFlow(false);
       });
   };
 
@@ -203,7 +270,7 @@ const COBSApprovalModal = ({ open, onClose, batchEntry = null, onApprove }) => {
         </div>
 
         <DialogContent className="cobsam__content">
-          {isAcknowledging ? (
+          {isAcknowledging || isRejectingFlow ? (
             <div className="cobsam__skeleton-wrap">
               <div className="cobsam__skeleton-block cobsam__skeleton-block--details" />
               <div className="cobsam__skeleton-block cobsam__skeleton-block--sm" />
@@ -448,6 +515,14 @@ const COBSApprovalModal = ({ open, onClose, batchEntry = null, onApprove }) => {
               VIEW CHECKLIST
             </Button>
             <Button
+              variant="outlined"
+              startIcon={<CancelIcon sx={{ fontSize: 16 }} />}
+              onClick={handleOpenReject}
+              disabled={isBusy}
+              className="cobsam__btn-reject">
+              REJECT
+            </Button>
+            <Button
               variant="contained"
               startIcon={<CheckCircleIcon sx={{ fontSize: 16 }} />}
               onClick={() => setConfirmDialogOpen(true)}
@@ -469,6 +544,22 @@ const COBSApprovalModal = ({ open, onClose, batchEntry = null, onApprove }) => {
         cancelLabel="Cancel"
         isLoading={isBusy}
         confirmVariant="primary"
+      />
+
+      <ConfirmDialog
+        open={rejectDialogOpen}
+        onClose={handleCloseReject}
+        onConfirm={handleReject}
+        title="Reject this batch?"
+        message={`You are about to reject Batch #${batchEntry.batch_no} — ${batchEntry.unit ?? "—"}. Please provide a reason. This action cannot be undone.`}
+        confirmLabel="REJECT"
+        cancelLabel="Cancel"
+        isLoading={isBusy}
+        confirmVariant="danger"
+        showRemarksField
+        remarksLabel="Remarks"
+        remarksPlaceholder="Enter the reason for rejection"
+        remarksRequired
       />
 
       <COBSStartCheckingDialog

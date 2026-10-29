@@ -48,6 +48,28 @@ const buildSteps = (batchEntry) => {
     done: true,
   };
 
+  const apiSteps = Array.isArray(batchEntry.steps)
+    ? [...batchEntry.steps]
+        .filter((s) => s.type === "approve")
+        .sort((a, b) => a.order - b.order)
+    : [];
+
+  if (apiSteps.length > 0) {
+    const mapped = apiSteps.map((s) => {
+      const assignee = s.assignees?.[0] ?? null;
+      const done = s.status?.toLowerCase() === "done";
+      return {
+        key: `approve-${s.order}`,
+        label: "Acknowledge",
+        roleLabel: "Acknowledger",
+        name: assignee?.name ?? null,
+        timestamp: done ? (assignee?.acted_at ?? null) : null,
+        done,
+      };
+    });
+    return [submittedStep, ...mapped];
+  }
+
   const approvedStep = {
     key: "approved",
     label: "Acknowledge",

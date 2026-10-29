@@ -101,6 +101,16 @@ const COBSApproval = () => {
     setSelectedBatch(null);
   };
 
+  const handleReject = (row) => {
+    setSnackbar({
+      open: true,
+      message: `Batch #${row.batch_no} rejected successfully.`,
+      severity: "info",
+    });
+    setModalOpen(false);
+    setSelectedBatch(null);
+  };
+
   return (
     <>
       <PageContainer
@@ -135,6 +145,7 @@ const COBSApproval = () => {
         }}
         batchEntry={selectedBatch}
         onApprove={handleApprove}
+        onReject={handleReject}
       />
 
       <Snackbar

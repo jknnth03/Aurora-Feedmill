@@ -1,4 +1,4 @@
-import { useState, useRef, useEffect } from "react";
+import { Fragment, useState, useRef, useEffect } from "react";
 import { useDispatch } from "react-redux";
 import Dialog from "@mui/material/Dialog";
 import DialogContent from "@mui/material/DialogContent";
@@ -22,9 +22,6 @@ import {
   cobsApi,
   useGetQuestionnaireQuery,
   useStoreCobBatchMutation,
-  useUpdateCobBatchMutation,
-  useUploadResponseImagesMutation,
-  useSubmitCobBatchMutation,
   useAddAdditionalAttachmentMutation,
   useEvaluateResponseMutation,
 } from "../../features/api/cobs/cobsApi";
@@ -48,8 +45,6 @@ const TEMPORAL_AUDIT_OPTIONS = [
   "Post-operation",
 ];
 
-const UPLOAD_CONCURRENCY = 3;
-const UPLOAD_ATTEMPTS = 3;
 const MAX_IMAGE_EDGE = 1600;
 const IMAGE_QUALITY = 0.8;
 
@@ -141,24 +136,21 @@ const compressImage = async (file) => {
   }
 };
 
-const runPool = async (jobs, limit) => {
-  let cursor = 0;
-  let failed = false;
-  const worker = async () => {
-    while (!failed && cursor < jobs.length) {
-      const job = jobs[cursor++];
-      try {
-        await job();
-      } catch (err) {
-        failed = true;
-        throw err;
-      }
-    }
-  };
-  await Promise.all(
-    Array.from({ length: Math.min(limit, jobs.length) }, () => worker()),
-  );
+const dataUrlToBlob = async (dataUrl) => {
+  const res = await fetch(dataUrl);
+  return res.blob();
 };
+
+const getStepAssignee = (entry, type, index = 0) => {
+  const steps = (entry?.steps ?? []).filter((s) => s.type === type);
+  return steps[index]?.assignees?.[0] ?? null;
+};
+
+const getEvaluateeName = (entry) =>
+  entry?.evaluator ??
+  getStepAssignee(entry, "evaluate")?.name ??
+  entry?.evaluatee ??
+  "";
 
 const buildResponseMap = (responses = []) => {
   const map = {};
@@ -247,6 +239,8 @@ const validateForm = async (isCompleted, formState) => {
     temporalAudit,
     goodPoints,
     othersRemarks,
+    evaluatee,
+    evaluateeSignature,
     questionnaireData,
   } = formState;
 
@@ -275,7 +269,9 @@ const validateForm = async (isCompleted, formState) => {
     if (!temporalAudit)
       errors.temporal_audit = "Please select a temporal audit type.";
     if (!goodPoints?.trim()) errors.good_points = "Good points is required.";
-    if (!othersRemarks?.trim()) errors.remarks = "Remarks is required.";
+    if (!evaluatee?.trim()) errors.evaluatee = "Evaluatee is required.";
+    if (!evaluateeSignature)
+      errors.evaluatee_signature = "Evaluatee signature is required.";
   } else {
     if (!startAt) errors.start_at = "Date is required.";
   }
@@ -311,6 +307,8 @@ const COBSStartCheckingDialog = ({
   const [temporalAudit, setTemporalAudit] = useState("");
   const [goodPoints, setGoodPoints] = useState("");
   const [othersRemarks, setOthersRemarks] = useState("");
+  const [evaluatee, setEvaluatee] = useState("");
+  const [evaluateeSignature, setEvaluateeSignature] = useState("");
   const [startAt, setStartAt] = useState("");
   const [startTime, setStartTime] = useState("");
   const [endTime, setEndTime] = useState("");
@@ -322,7 +320,6 @@ const COBSStartCheckingDialog = ({
   const [signatureOpen, setSignatureOpen] = useState(false);
   const [localSignatureUrl, setLocalSignatureUrl] = useState(null);
   const [localSignatoryName, setLocalSignatoryName] = useState(null);
-  const [uploadProgress, setUploadProgress] = useState(null);
   const [previewState, setPreviewState] = useState({
     open: false,
     images: [],
@@ -335,8 +332,6 @@ const COBSStartCheckingDialog = ({
   const firstErrorRef = useRef(null);
   const savedBatchNoRef = useRef(null);
 
-  const uploadedKeysRef = useRef(new Set());
-
   const dispatch = useDispatch();
 
   const isReadOnlyFields = viewMode || updateMode;
@@ -345,16 +340,11 @@ const COBSStartCheckingDialog = ({
     skip: !open,
   });
   const [storeCobBatch, { isLoading: isStoring }] = useStoreCobBatchMutation();
-  const [updateCobBatch, { isLoading: isPatching }] =
-    useUpdateCobBatchMutation();
-  const [uploadResponseImages] = useUploadResponseImagesMutation();
-  const [submitCobBatch, { isLoading: isFinalizing }] =
-    useSubmitCobBatchMutation();
   const [addAdditionalAttachment, { isLoading: isUpdating }] =
     useAddAdditionalAttachmentMutation();
   const [evaluateResponse, { isLoading: isSigning }] =
     useEvaluateResponseMutation();
-  const isLoading = isStoring || isPatching || isFinalizing;
+  const isLoading = isStoring;
 
   const questionnaireData = data?.data;
   const responseMap = isReadOnlyFields
@@ -366,16 +356,50 @@ const COBSStartCheckingDialog = ({
   const errorCount = Object.keys(errors).length;
   const { min: dateMin, max: dateMax } = getWeekDateRange(week, month, year);
 
+  const evaluateAssignee = getStepAssignee(batchEntry, "evaluate");
+  const reviewerAssignee = getStepAssignee(batchEntry, "approve", 0);
+  const noterAssignee = getStepAssignee(batchEntry, "approve", 1);
+  const batchEvaluateeName = getEvaluateeName(batchEntry);
+
   const preparedName = batchEntry?.user ?? null;
   const preparedSignature = batchEntry?.user_signatory ?? null;
-  const signatory1 = batchEntry?.signatory_1 ?? null;
+  const signatory1 =
+    batchEntry?.signatory_1 ??
+    (evaluateAssignee
+      ? {
+          name: evaluateAssignee.name,
+          evaluate_image: evaluateAssignee.signature_image,
+        }
+      : null);
 
-  const signatory2 = batchEntry?.signatory_2 ?? null;
-  const signatory3 = batchEntry?.signatory_3 ?? null;
+  const signatory2 =
+    batchEntry?.signatory_2 ??
+    (reviewerAssignee
+      ? {
+          name: reviewerAssignee.name,
+          approve_image: reviewerAssignee.signature_image,
+        }
+      : null);
+  const signatory3 =
+    batchEntry?.signatory_3 ??
+    (noterAssignee
+      ? {
+          name: noterAssignee.name,
+          assess_image: noterAssignee.signature_image,
+        }
+      : null);
+
+  const signatureRecordUrls = (batchEntry?.responses ?? [])
+    .filter((r) => r.response === null || r.response === undefined)
+    .flatMap((r) => r.images || []);
 
   const acknowledgedImage =
-    localSignatureUrl ?? signatory1?.evaluate_image ?? null;
-  const acknowledgedName = localSignatoryName ?? signatory1?.name ?? null;
+    localSignatureUrl ??
+    signatory1?.evaluate_image ??
+    signatureRecordUrls[0] ??
+    null;
+  const acknowledgedName =
+    localSignatoryName ?? signatory1?.name ?? (batchEvaluateeName || null);
   const hasAcknowledged = Boolean(acknowledgedImage);
 
   const hasSignatories =
@@ -385,22 +409,7 @@ const COBSStartCheckingDialog = ({
     signatory2 ||
     signatory3;
 
-  const isEntryCompleted =
-    batchEntry?.is_completed === 1 || batchEntry?.is_completed === true;
-  const hasScoreBreakdown =
-    Array.isArray(batchEntry?.score_breakdown) &&
-    batchEntry.score_breakdown.length > 0;
-  const canAddSignature =
-    viewMode &&
-    Boolean(batchEntry) &&
-    isEntryCompleted &&
-    hasScoreBreakdown &&
-    !hasAcknowledged;
-
   const getBusyLabel = (idleLabel, busyLabel) => {
-    if (uploadProgress) {
-      return `Uploading ${uploadProgress.done}/${uploadProgress.total}...`;
-    }
     return isLoading || isSubmitting ? busyLabel : idleLabel;
   };
 
@@ -420,7 +429,6 @@ const COBSStartCheckingDialog = ({
     }
 
     savedBatchNoRef.current = null;
-    uploadedKeysRef.current = new Set();
 
     setStartTime(getNow());
     setEndTime(getNow());
@@ -435,11 +443,15 @@ const COBSStartCheckingDialog = ({
 
       setGoodPoints(batchEntry.good_points ?? "");
       setOthersRemarks(batchEntry.remarks ?? "");
+      setEvaluatee(getEvaluateeName(batchEntry));
+      setEvaluateeSignature("");
     } else {
       setStartAt(dateMin);
       setTemporalAudit("");
       setGoodPoints("");
       setOthersRemarks("");
+      setEvaluatee("");
+      setEvaluateeSignature("");
     }
 
     setErrors({});
@@ -568,41 +580,57 @@ const COBSStartCheckingDialog = ({
     setPreviewState({ open: true, images: imgs, index: idx });
   const closePreview = () => setPreviewState((p) => ({ ...p, open: false }));
 
-  const buildBatchPayload = () => {
-    const keyToIndex = {};
-    const rows = [];
+  const buildStoreFormData = async (isCompleted, existingBatchNo) => {
+    const formData = new FormData();
 
-    questionnaireData?.items?.forEach((category) => {
-      category.items?.forEach((item, itemIdx) => {
-        item.sub_items?.forEach((subItem, subIdx) => {
+    if (existingBatchNo) {
+      formData.append("batch_no", String(existingBatchNo));
+    }
+    formData.append("checklist_id", String(checklistId));
+    formData.append("unit_id", String(unitId ?? ""));
+    formData.append("start_at", startAt);
+    if (approverId) {
+      formData.append("approver_id", String(approverId));
+    }
+    formData.append("good_points", goodPoints);
+    formData.append("temporal_audit", temporalAudit);
+    formData.append("remarks", othersRemarks);
+    formData.append("is_completed", isCompleted ? "1" : "0");
+    formData.append("evaluator_name", evaluatee.trim());
+    if (evaluateeSignature) {
+      const signatureBlob = await dataUrlToBlob(evaluateeSignature);
+      formData.append("evaluator_signature", signatureBlob, "signature.png");
+    }
+
+    let rowIndex = 0;
+    for (const category of questionnaireData?.items ?? []) {
+      for (const [itemIdx, item] of (category.items ?? []).entries()) {
+        for (const [subIdx, subItem] of (item.sub_items ?? []).entries()) {
           const key = getKey(category.name, item.name, itemIdx, subIdx);
-          keyToIndex[key] = rows.length;
-          rows.push({
-            response: {
+
+          formData.append(
+            `response[${rowIndex}]`,
+            JSON.stringify({
               checklist: category.name,
               item: item.name,
               sub_item: subItem.name,
               score: answers[key] ?? 0,
               remarks: remarks[key] ?? "",
-            },
-          });
-        });
-      });
-    });
+            }),
+          );
 
-    const payload = {
-      checklist_id: checklistId,
-      unit_id: unitId ?? null,
-      approver_id: approverId ?? null,
-      good_points: goodPoints,
+          const files = images[key] ?? [];
+          for (let fileIdx = 0; fileIdx < files.length; fileIdx++) {
+            const compressed = await compressImage(files[fileIdx]);
+            formData.append(`image[${rowIndex}][${fileIdx}]`, compressed);
+          }
 
-      temporal_audit: temporalAudit,
-      remarks: othersRemarks,
-      start_at: startAt,
-      responses: rows,
-    };
+          rowIndex += 1;
+        }
+      }
+    }
 
-    return { payload, keyToIndex };
+    return formData;
   };
 
   const buildUpdateFormData = (responseId, files) => {
@@ -614,84 +642,18 @@ const COBSStartCheckingDialog = ({
     return formData;
   };
 
-  const uploadRowImages = async (responseId, files) => {
-    const form = new FormData();
-    for (const file of files) {
-      form.append("image[]", await compressImage(file));
-    }
-
-    for (let attempt = 1; ; attempt++) {
-      try {
-        return await uploadResponseImages({ responseId, body: form }).unwrap();
-      } catch (err) {
-        const status = err?.status;
-        const isClientError = typeof status === "number" && status < 500;
-        if (attempt >= UPLOAD_ATTEMPTS || isClientError) throw err;
-      }
-    }
-  };
-
   const performSubmit = async (isCompleted) => {
     setIsSubmitting(true);
     setErrors({});
     try {
-      const { payload, keyToIndex } = buildBatchPayload();
       const existingBatchNo =
         savedBatchNoRef.current ??
         (continueMode ? (batchEntry?.batch_no ?? null) : null);
 
-      const saved = existingBatchNo
-        ? await updateCobBatch({
-            batchNo: existingBatchNo,
-            body: payload,
-          }).unwrap()
-        : await storeCobBatch(payload).unwrap();
+      const formData = await buildStoreFormData(isCompleted, existingBatchNo);
+      const saved = await storeCobBatch(formData).unwrap();
 
-      const batchNo = saved?.data?.batch_no ?? existingBatchNo;
-      savedBatchNoRef.current = batchNo;
-
-      const idByIndex = {};
-      (saved?.data?.responses ?? []).forEach(({ index, id }) => {
-        idByIndex[index] = id;
-      });
-
-      const pendingUploads = Object.entries(images)
-        .filter(
-          ([key, fileArr]) =>
-            Array.isArray(fileArr) &&
-            fileArr.length > 0 &&
-            keyToIndex[key] !== undefined &&
-            !uploadedKeysRef.current.has(key),
-        )
-        .map(([key, fileArr]) => ({
-          key,
-          files: fileArr,
-          responseId: idByIndex[keyToIndex[key]],
-        }));
-
-      if (pendingUploads.some((u) => u.responseId === undefined)) {
-        throw {
-          data: {
-            message: "Unable to match uploaded photos to saved responses.",
-          },
-        };
-      }
-
-      if (pendingUploads.length > 0) {
-        let done = 0;
-        setUploadProgress({ done, total: pendingUploads.length });
-        const jobs = pendingUploads.map((u) => async () => {
-          await uploadRowImages(u.responseId, u.files);
-          uploadedKeysRef.current.add(u.key);
-          done += 1;
-          setUploadProgress({ done, total: pendingUploads.length });
-        });
-        await runPool(jobs, UPLOAD_CONCURRENCY);
-      }
-
-      if (isCompleted) {
-        await submitCobBatch(batchNo).unwrap();
-      }
+      savedBatchNoRef.current = saved?.data?.batch_no ?? existingBatchNo;
 
       dispatch(cobsApi.util.invalidateTags(["Cobs"]));
       onSuccess?.(saved);
@@ -710,7 +672,6 @@ const COBSStartCheckingDialog = ({
       setConfirmOpen(false);
       window.__snackbar__?.enqueueSnackbar(message, { variant: "error" });
     } finally {
-      setUploadProgress(null);
       setIsSubmitting(false);
     }
   };
@@ -727,6 +688,8 @@ const COBSStartCheckingDialog = ({
 
         goodPoints,
         othersRemarks,
+        evaluatee,
+        evaluateeSignature,
         questionnaireData,
       },
     );
@@ -794,26 +757,24 @@ const COBSStartCheckingDialog = ({
     }
   };
 
-  const handleSignatureSubmit = async ({
-    dataUrl,
-    blob,
-    selectedEvaluator,
-    selectedApprover,
-    selectedAssessor,
-  }) => {
+  const handleSignatureSubmit = async ({ dataUrl, blob }) => {
+    if (!viewMode) {
+      setEvaluateeSignature(dataUrl);
+      clearFieldError("evaluatee_signature");
+      setSignatureOpen(false);
+      return;
+    }
+
     setLocalSignatureUrl(dataUrl);
-    setLocalSignatoryName(selectedEvaluator?.full_name ?? "");
+    setLocalSignatoryName(batchEvaluateeName);
 
     const formData = new FormData();
     formData.append("batch_no", batchEntry?.batch_no ?? "");
-    formData.append("evaluator_id", selectedEvaluator?.id ?? "");
-    formData.append("approver_id", selectedApprover?.id ?? "");
-    formData.append("assessor_id", selectedAssessor?.id ?? "");
     formData.append(
       "evaluate[0]",
       JSON.stringify({
-        id: selectedEvaluator?.id ?? "",
-        name: selectedEvaluator?.full_name ?? "",
+        id: "",
+        name: batchEvaluateeName,
       }),
     );
     formData.append("evaluate_image[0]", blob, "signature.png");
@@ -848,7 +809,6 @@ const COBSStartCheckingDialog = ({
 
   const handleClose = () => {
     savedBatchNoRef.current = null;
-    uploadedKeysRef.current = new Set();
     if (!viewMode) {
       setAnswers({});
       setRemarks({});
@@ -858,6 +818,8 @@ const COBSStartCheckingDialog = ({
       setTemporalAudit("");
       setGoodPoints("");
       setOthersRemarks("");
+      setEvaluatee("");
+      setEvaluateeSignature("");
       setStartAt("");
       setErrors({});
       setSubmitAttempted(false);
@@ -1053,7 +1015,7 @@ const COBSStartCheckingDialog = ({
                             Item
                           </th>
                           <th className="cobs-sc__th cobs-sc__th--compliance">
-                            Compliance <RequiredStar />
+                            Compliance
                           </th>
                           <th className="cobs-sc__th cobs-sc__th--remarks">
                             Remarks
@@ -1101,234 +1063,177 @@ const COBSStartCheckingDialog = ({
                             <td className="cobs-sc__td cobs-sc__td--attachment" />
                           </tr>
                         )}
-                        {category.items?.map((item, itemIdx) =>
-                          item.sub_items?.map((subItem, subIdx) => {
-                            const editKey = getKey(
-                              category.name,
-                              item.name,
-                              itemIdx,
-                              subIdx,
-                            );
-                            const viewKey = getViewKey(
-                              category.name,
-                              item.name,
-                              subItem.name,
-                            );
-                            const resp = isReadOnlyFields
-                              ? responseMap[viewKey]
-                              : null;
-                            const fileList = !viewMode
-                              ? (images[editKey] ?? [])
-                              : [];
-                            const existingFileList = continueMode
-                              ? (existingImages[editKey] ?? [])
-                              : [];
-                            const existingUpdateImages = updateMode
-                              ? (resp?.images ?? [])
-                              : [];
-                            const scoreError = errors[`score__${editKey}`];
-                            const remarksError = errors[`remarks__${editKey}`];
-                            const rowHasError = !!(scoreError || remarksError);
-
-                            const currentScore = answers[editKey];
-                            const isScore100 = currentScore === 100;
-
-                            return (
-                              <tr
-                                key={editKey}
-                                ref={getFirstErrorRef(rowHasError)}
-                                className={`cobs-sc__tr${rowHasError ? " cobs-sc__tr--error" : ""}`}>
-                                <td className="cobs-sc__td cobs-sc__td--item">
-                                  {subIdx + 1}. {subItem.name}
+                        {category.items?.map((item, itemIdx) => (
+                          <Fragment
+                            key={`${category.name}__${item.name}__${itemIdx}`}>
+                            {item.name && (
+                              <tr className="cobs-sc__tr cobs-sc__tr--group">
+                                <td
+                                  colSpan={4}
+                                  className="cobs-sc__td cobs-sc__td--group">
+                                  {item.name}
                                 </td>
+                              </tr>
+                            )}
+                            {item.sub_items?.map((subItem, subIdx) => {
+                              const editKey = getKey(
+                                category.name,
+                                item.name,
+                                itemIdx,
+                                subIdx,
+                              );
+                              const viewKey = getViewKey(
+                                category.name,
+                                item.name,
+                                subItem.name,
+                              );
+                              const resp = isReadOnlyFields
+                                ? responseMap[viewKey]
+                                : null;
+                              const fileList = !viewMode
+                                ? (images[editKey] ?? [])
+                                : [];
+                              const existingFileList = continueMode
+                                ? (existingImages[editKey] ?? [])
+                                : [];
+                              const existingUpdateImages = updateMode
+                                ? (resp?.images ?? [])
+                                : [];
+                              const scoreError = errors[`score__${editKey}`];
+                              const remarksError =
+                                errors[`remarks__${editKey}`];
+                              const rowHasError = !!(
+                                scoreError || remarksError
+                              );
 
-                                <td className="cobs-sc__td cobs-sc__td--compliance">
-                                  <div
-                                    className={`cobs-sc__radio-box${scoreError ? " cobs-sc__radio-box--error" : ""}`}>
-                                    {SCORE_OPTIONS.map(({ value, label }) => (
-                                      <label
-                                        key={value}
-                                        className={`cobs-sc__radio-item${isReadOnlyFields ? " cobs-sc__radio-item--readonly" : ""}`}>
-                                        <input
-                                          type="radio"
-                                          name={
-                                            isReadOnlyFields
-                                              ? `view-${editKey}`
-                                              : editKey
-                                          }
-                                          value={value}
-                                          checked={
-                                            isReadOnlyFields
-                                              ? resp?.score === value
-                                              : answers[editKey] === value
-                                          }
-                                          onChange={
-                                            isReadOnlyFields
-                                              ? undefined
-                                              : () =>
-                                                  handleScore(editKey, value)
-                                          }
-                                          readOnly={isReadOnlyFields}
-                                          disabled={isReadOnlyFields}
-                                          className="cobs-sc__radio-input"
+                              const currentScore = answers[editKey];
+                              const isScore100 = currentScore === 100;
+
+                              return (
+                                <tr
+                                  key={editKey}
+                                  ref={getFirstErrorRef(rowHasError)}
+                                  className={`cobs-sc__tr${rowHasError ? " cobs-sc__tr--error" : ""}`}>
+                                  <td className="cobs-sc__td cobs-sc__td--item">
+                                    {subIdx + 1}. {subItem.name}
+                                  </td>
+
+                                  <td className="cobs-sc__td cobs-sc__td--compliance">
+                                    <div
+                                      className={`cobs-sc__radio-box${scoreError ? " cobs-sc__radio-box--error" : ""}`}>
+                                      {SCORE_OPTIONS.map(({ value, label }) => (
+                                        <label
+                                          key={value}
+                                          className={`cobs-sc__radio-item${isReadOnlyFields ? " cobs-sc__radio-item--readonly" : ""}`}>
+                                          <input
+                                            type="radio"
+                                            name={
+                                              isReadOnlyFields
+                                                ? `view-${editKey}`
+                                                : editKey
+                                            }
+                                            value={value}
+                                            checked={
+                                              isReadOnlyFields
+                                                ? resp?.score === value
+                                                : answers[editKey] === value
+                                            }
+                                            onChange={
+                                              isReadOnlyFields
+                                                ? undefined
+                                                : () =>
+                                                    handleScore(editKey, value)
+                                            }
+                                            readOnly={isReadOnlyFields}
+                                            disabled={isReadOnlyFields}
+                                            className="cobs-sc__radio-input"
+                                          />
+                                          <span
+                                            className={`cobs-sc__radio-circle cobs-sc__radio-circle--${value}`}
+                                          />
+                                          <span className="cobs-sc__radio-text">
+                                            {label}
+                                          </span>
+                                        </label>
+                                      ))}
+                                    </div>
+                                    {scoreError && (
+                                      <span className="cobs-sc__inline-error">
+                                        <ErrorOutlineIcon
+                                          sx={{ fontSize: 11 }}
                                         />
-                                        <span
-                                          className={`cobs-sc__radio-circle cobs-sc__radio-circle--${value}`}
-                                        />
-                                        <span className="cobs-sc__radio-text">
-                                          {label}
-                                        </span>
-                                      </label>
-                                    ))}
-                                  </div>
-                                  {scoreError && (
-                                    <span className="cobs-sc__inline-error">
-                                      <ErrorOutlineIcon sx={{ fontSize: 11 }} />
-                                      {scoreError}
-                                    </span>
-                                  )}
-                                </td>
-
-                                <td className="cobs-sc__td cobs-sc__td--remarks">
-                                  <textarea
-                                    placeholder={
-                                      isReadOnlyFields
-                                        ? "—"
-                                        : isScore100
-                                          ? "Optional"
-                                          : "(Required) Enter your response"
-                                    }
-                                    value={
-                                      isReadOnlyFields
-                                        ? (resp?.remarks ?? "")
-                                        : (remarks[editKey] ?? "")
-                                    }
-                                    onChange={
-                                      isReadOnlyFields
-                                        ? undefined
-                                        : (e) =>
-                                            handleRemarks(
-                                              editKey,
-                                              e.target.value,
-                                            )
-                                    }
-                                    readOnly={isReadOnlyFields}
-                                    rows={2}
-                                    className={[
-                                      "cobs-sc__textarea",
-                                      isReadOnlyFields
-                                        ? "cobs-sc__textarea--readonly"
-                                        : "",
-                                      !isReadOnlyFields && isScore100
-                                        ? "cobs-sc__textarea--optional"
-                                        : "",
-                                      remarksError
-                                        ? "cobs-sc__textarea--error"
-                                        : "",
-                                    ]
-
-                                      .filter(Boolean)
-                                      .join(" ")}
-                                  />
-
-                                  {remarksError && (
-                                    <span className="cobs-sc__inline-error">
-                                      <ErrorOutlineIcon sx={{ fontSize: 11 }} />
-                                      {remarksError}
-                                    </span>
-                                  )}
-                                </td>
-
-                                <td className="cobs-sc__td cobs-sc__td--attachment">
-                                  {viewMode ? (
-                                    resp?.images?.length > 0 ? (
-                                      <div className="cobs-sc__attach-file-list">
-                                        {resp.images.map((url, i) => (
-                                          <div
-                                            key={i}
-                                            className="cobs-sc__attach-file-row">
-                                            <Tooltip
-                                              title={getAttachmentFilename(
-                                                url,
-                                                i,
-                                              )}
-                                              placement="top">
-                                              <span className="cobs-sc__attach-file-name">
-                                                {getAttachmentFilename(url, i)}
-                                              </span>
-                                            </Tooltip>
-                                            <Tooltip
-                                              title="View photo"
-                                              placement="top">
-                                              <IconButton
-                                                size="small"
-                                                className="cobs-sc__attach-eye"
-                                                onClick={() =>
-                                                  openPreview(resp.images, i)
-                                                }>
-                                                <VisibilityIcon
-                                                  sx={{ fontSize: 13 }}
-                                                />
-                                              </IconButton>
-                                            </Tooltip>
-                                          </div>
-                                        ))}
-                                      </div>
-                                    ) : (
-                                      <span className="cobs-sc__no-attach">
-                                        —
+                                        {scoreError}
                                       </span>
-                                    )
-                                  ) : (
-                                    <>
-                                      <input
-                                        type="file"
-                                        accept="image/*"
-                                        capture="environment"
-                                        style={{ display: "none" }}
-                                        ref={(el) =>
-                                          (cameraInputRefs.current[editKey] =
-                                            el)
-                                        }
-                                        onChange={(e) =>
-                                          handleCameraCapture(
-                                            editKey,
-                                            e.target.files,
-                                          )
-                                        }
-                                      />
-                                      <input
-                                        type="file"
-                                        accept="image/*"
-                                        multiple
-                                        style={{ display: "none" }}
-                                        ref={(el) =>
-                                          (galleryInputRefs.current[editKey] =
-                                            el)
-                                        }
-                                        onChange={(e) =>
-                                          handleCameraCapture(
-                                            editKey,
-                                            e.target.files,
-                                          )
-                                        }
-                                      />
+                                    )}
+                                  </td>
 
-                                      {existingFileList.length > 0 ||
-                                      existingUpdateImages.length > 0 ||
-                                      fileList.length > 0 ? (
-                                        <div className="cobs-sc__attach-list">
-                                          {existingFileList.map((url, i) => (
+                                  <td className="cobs-sc__td cobs-sc__td--remarks">
+                                    <textarea
+                                      placeholder={
+                                        isReadOnlyFields
+                                          ? "—"
+                                          : isScore100
+                                            ? "Optional"
+                                            : "(Required) Enter your response"
+                                      }
+                                      value={
+                                        isReadOnlyFields
+                                          ? (resp?.remarks ?? "")
+                                          : (remarks[editKey] ?? "")
+                                      }
+                                      onChange={
+                                        isReadOnlyFields
+                                          ? undefined
+                                          : (e) =>
+                                              handleRemarks(
+                                                editKey,
+                                                e.target.value,
+                                              )
+                                      }
+                                      readOnly={isReadOnlyFields}
+                                      rows={2}
+                                      className={[
+                                        "cobs-sc__textarea",
+                                        isReadOnlyFields
+                                          ? "cobs-sc__textarea--readonly"
+                                          : "",
+                                        !isReadOnlyFields && isScore100
+                                          ? "cobs-sc__textarea--optional"
+                                          : "",
+                                        remarksError
+                                          ? "cobs-sc__textarea--error"
+                                          : "",
+                                      ]
+
+                                        .filter(Boolean)
+                                        .join(" ")}
+                                    />
+
+                                    {remarksError && (
+                                      <span className="cobs-sc__inline-error">
+                                        <ErrorOutlineIcon
+                                          sx={{ fontSize: 11 }}
+                                        />
+                                        {remarksError}
+                                      </span>
+                                    )}
+                                  </td>
+
+                                  <td className="cobs-sc__td cobs-sc__td--attachment">
+                                    {viewMode ? (
+                                      resp?.images?.length > 0 ? (
+                                        <div className="cobs-sc__attach-file-list">
+                                          {resp.images.map((url, i) => (
                                             <div
-                                              key={`existing-${i}`}
-                                              className="cobs-sc__attach-item">
+                                              key={i}
+                                              className="cobs-sc__attach-file-row">
                                               <Tooltip
                                                 title={getAttachmentFilename(
                                                   url,
                                                   i,
                                                 )}
                                                 placement="top">
-                                                <span className="cobs-sc__attach-name">
+                                                <span className="cobs-sc__attach-file-name">
                                                   {getAttachmentFilename(
                                                     url,
                                                     i,
@@ -1336,42 +1241,69 @@ const COBSStartCheckingDialog = ({
                                                 </span>
                                               </Tooltip>
                                               <Tooltip
-                                                title="Preview"
+                                                title="View photo"
                                                 placement="top">
                                                 <IconButton
                                                   size="small"
                                                   className="cobs-sc__attach-eye"
                                                   onClick={() =>
-                                                    openPreview(
-                                                      existingFileList,
-                                                      i,
-                                                    )
+                                                    openPreview(resp.images, i)
                                                   }>
                                                   <VisibilityIcon
                                                     sx={{ fontSize: 13 }}
                                                   />
                                                 </IconButton>
                                               </Tooltip>
-                                              <IconButton
-                                                size="small"
-                                                className="cobs-sc__attach-remove"
-                                                onClick={() =>
-                                                  handleRemoveExistingImage(
-                                                    editKey,
-                                                    i,
-                                                  )
-                                                }>
-                                                <DeleteOutlineIcon
-                                                  sx={{ fontSize: 13 }}
-                                                />
-                                              </IconButton>
                                             </div>
                                           ))}
+                                        </div>
+                                      ) : (
+                                        <span className="cobs-sc__no-attach">
+                                          —
+                                        </span>
+                                      )
+                                    ) : (
+                                      <>
+                                        <input
+                                          type="file"
+                                          accept="image/*"
+                                          capture="environment"
+                                          style={{ display: "none" }}
+                                          ref={(el) =>
+                                            (cameraInputRefs.current[editKey] =
+                                              el)
+                                          }
+                                          onChange={(e) =>
+                                            handleCameraCapture(
+                                              editKey,
+                                              e.target.files,
+                                            )
+                                          }
+                                        />
+                                        <input
+                                          type="file"
+                                          accept="image/*"
+                                          multiple
+                                          style={{ display: "none" }}
+                                          ref={(el) =>
+                                            (galleryInputRefs.current[editKey] =
+                                              el)
+                                          }
+                                          onChange={(e) =>
+                                            handleCameraCapture(
+                                              editKey,
+                                              e.target.files,
+                                            )
+                                          }
+                                        />
 
-                                          {existingUpdateImages.map(
-                                            (url, i) => (
+                                        {existingFileList.length > 0 ||
+                                        existingUpdateImages.length > 0 ||
+                                        fileList.length > 0 ? (
+                                          <div className="cobs-sc__attach-list">
+                                            {existingFileList.map((url, i) => (
                                               <div
-                                                key={`update-existing-${i}`}
+                                                key={`existing-${i}`}
                                                 className="cobs-sc__attach-item">
                                                 <Tooltip
                                                   title={getAttachmentFilename(
@@ -1394,7 +1326,7 @@ const COBSStartCheckingDialog = ({
                                                     className="cobs-sc__attach-eye"
                                                     onClick={() =>
                                                       openPreview(
-                                                        existingUpdateImages,
+                                                        existingFileList,
                                                         i,
                                                       )
                                                     }>
@@ -1403,64 +1335,119 @@ const COBSStartCheckingDialog = ({
                                                     />
                                                   </IconButton>
                                                 </Tooltip>
-                                              </div>
-                                            ),
-                                          )}
-
-                                          {fileList.map((file, i) => (
-                                            <div
-                                              key={`new-${i}`}
-                                              className="cobs-sc__attach-item">
-                                              <Tooltip
-                                                title={file.name}
-                                                placement="top">
-                                                <span className="cobs-sc__attach-name">
-                                                  {file.name}
-                                                </span>
-                                              </Tooltip>
-                                              <Tooltip
-                                                title="Preview"
-                                                placement="top">
                                                 <IconButton
                                                   size="small"
-                                                  className="cobs-sc__attach-eye"
-                                                  onClick={() => {
-                                                    const urls = (
-                                                      images[editKey] ?? []
-                                                    ).map((f) =>
-                                                      URL.createObjectURL(f),
-                                                    );
-                                                    openPreview(urls, i);
-                                                  }}>
-                                                  <VisibilityIcon
+                                                  className="cobs-sc__attach-remove"
+                                                  onClick={() =>
+                                                    handleRemoveExistingImage(
+                                                      editKey,
+                                                      i,
+                                                    )
+                                                  }>
+                                                  <DeleteOutlineIcon
                                                     sx={{ fontSize: 13 }}
                                                   />
                                                 </IconButton>
-                                              </Tooltip>
-                                              <IconButton
-                                                size="small"
-                                                className="cobs-sc__attach-remove"
-                                                onClick={() =>
-                                                  handleRemoveImage(editKey, i)
-                                                }>
-                                                <DeleteOutlineIcon
-                                                  sx={{ fontSize: 13 }}
-                                                />
-                                              </IconButton>
-                                            </div>
-                                          ))}
-                                          {renderPhotoButtons(editKey, 13)}
-                                        </div>
-                                      ) : (
-                                        renderPhotoButtons(editKey, 14)
-                                      )}
-                                    </>
-                                  )}
-                                </td>
-                              </tr>
-                            );
-                          }),
-                        )}
+                                              </div>
+                                            ))}
+
+                                            {existingUpdateImages.map(
+                                              (url, i) => (
+                                                <div
+                                                  key={`update-existing-${i}`}
+                                                  className="cobs-sc__attach-item">
+                                                  <Tooltip
+                                                    title={getAttachmentFilename(
+                                                      url,
+                                                      i,
+                                                    )}
+                                                    placement="top">
+                                                    <span className="cobs-sc__attach-name">
+                                                      {getAttachmentFilename(
+                                                        url,
+                                                        i,
+                                                      )}
+                                                    </span>
+                                                  </Tooltip>
+                                                  <Tooltip
+                                                    title="Preview"
+                                                    placement="top">
+                                                    <IconButton
+                                                      size="small"
+                                                      className="cobs-sc__attach-eye"
+                                                      onClick={() =>
+                                                        openPreview(
+                                                          existingUpdateImages,
+                                                          i,
+                                                        )
+                                                      }>
+                                                      <VisibilityIcon
+                                                        sx={{ fontSize: 13 }}
+                                                      />
+                                                    </IconButton>
+                                                  </Tooltip>
+                                                </div>
+                                              ),
+                                            )}
+
+                                            {fileList.map((file, i) => (
+                                              <div
+                                                key={`new-${i}`}
+                                                className="cobs-sc__attach-item">
+                                                <Tooltip
+                                                  title={file.name}
+                                                  placement="top">
+                                                  <span className="cobs-sc__attach-name">
+                                                    {file.name}
+                                                  </span>
+                                                </Tooltip>
+                                                <Tooltip
+                                                  title="Preview"
+                                                  placement="top">
+                                                  <IconButton
+                                                    size="small"
+                                                    className="cobs-sc__attach-eye"
+                                                    onClick={() => {
+                                                      const urls = (
+                                                        images[editKey] ?? []
+                                                      ).map((f) =>
+                                                        URL.createObjectURL(f),
+                                                      );
+                                                      openPreview(urls, i);
+                                                    }}>
+                                                    <VisibilityIcon
+                                                      sx={{ fontSize: 13 }}
+                                                    />
+                                                  </IconButton>
+                                                </Tooltip>
+                                                <IconButton
+                                                  size="small"
+                                                  className="cobs-sc__attach-remove"
+                                                  onClick={() =>
+                                                    handleRemoveImage(
+                                                      editKey,
+                                                      i,
+                                                    )
+                                                  }>
+                                                  <DeleteOutlineIcon
+                                                    sx={{ fontSize: 13 }}
+                                                  />
+                                                </IconButton>
+                                              </div>
+                                            ))}
+                                            {renderPhotoButtons(editKey, 13)}
+                                          </div>
+                                        ) : (
+                                          renderPhotoButtons(editKey, 14)
+                                        )}
+                                      </>
+                                    )}
+                                  </td>
+                                </tr>
+                              );
+                            })}
+                          </Fragment>
+                        ))}
                       </tbody>
                     </table>
                   </div>
@@ -1629,9 +1616,7 @@ const COBSStartCheckingDialog = ({
                   </div>
 
                   <div className="cobs-sc__others-field">
-                    <span className="cobs-sc__others-label">
-                      Remarks <RequiredStar />
-                    </span>
+                    <span className="cobs-sc__others-label">Remarks</span>
                     <textarea
                       ref={errors.remarks ? getFirstErrorRef(true) : null}
                       className={`cobs-sc__others-textarea${isReadOnlyFields ? " cobs-sc__others-textarea--readonly" : ""}${errors.remarks ? " cobs-sc__others-textarea--error" : ""}`}
@@ -1658,6 +1643,90 @@ const COBSStartCheckingDialog = ({
                         <ErrorOutlineIcon sx={{ fontSize: 11 }} />
                         {errors.remarks}
                       </span>
+                    )}
+                  </div>
+
+                  <div className="cobs-sc__others-row">
+                    <div className="cobs-sc__others-field cobs-sc__others-field--grow">
+                      <span className="cobs-sc__others-label">
+                        Evaluatee <RequiredStar />
+                      </span>
+                      <input
+                        type="text"
+                        ref={errors.evaluatee ? getFirstErrorRef(true) : null}
+                        className={`cobs-sc__others-input${isReadOnlyFields ? " cobs-sc__others-input--readonly" : ""}${errors.evaluatee ? " cobs-sc__others-input--error" : ""}`}
+                        placeholder={
+                          isReadOnlyFields ? "—" : "Enter evaluatee name"
+                        }
+                        value={
+                          isReadOnlyFields ? batchEvaluateeName : evaluatee
+                        }
+                        onChange={
+                          isReadOnlyFields
+                            ? undefined
+                            : (e) => {
+                                setEvaluatee(e.target.value);
+                                if (e.target.value.trim())
+                                  clearFieldError("evaluatee");
+                              }
+                        }
+                        readOnly={isReadOnlyFields}
+                        disabled={isSubmitting}
+                      />
+                      {errors.evaluatee && (
+                        <span className="cobs-sc__inline-error">
+                          <ErrorOutlineIcon sx={{ fontSize: 11 }} />
+                          {errors.evaluatee}
+                        </span>
+                      )}
+                    </div>
+
+                    {!isReadOnlyFields && (
+                      <div className="cobs-sc__others-field cobs-sc__others-field--auto">
+                        <span className="cobs-sc__others-label">
+                          Evaluatee Signature <RequiredStar />
+                        </span>
+                        <div
+                          ref={
+                            errors.evaluatee_signature
+                              ? getFirstErrorRef(true)
+                              : null
+                          }
+                          className="cobs-sc__signature-actions">
+                          {evaluateeSignature && (
+                            <img
+                              src={evaluateeSignature}
+                              alt="evaluatee-signature"
+                              className="cobs-sc__signature-thumb"
+                            />
+                          )}
+                          <Button
+                            variant="outlined"
+                            startIcon={<DrawIcon sx={{ fontSize: 16 }} />}
+                            onClick={() => setSignatureOpen(true)}
+                            disabled={isSubmitting}
+                            className={`cobs-sc__btn-draft cobs-sc__btn-signature${errors.evaluatee_signature ? " cobs-sc__btn-signature--error" : ""}`}>
+                            {evaluateeSignature
+                              ? "Change Signature"
+                              : "Add Signature"}
+                          </Button>
+                          {evaluateeSignature && (
+                            <Button
+                              variant="text"
+                              onClick={() => setEvaluateeSignature("")}
+                              disabled={isSubmitting}
+                              className="cobs-sc__btn-close cobs-sc__btn-signature">
+                              Remove
+                            </Button>
+                          )}
+                        </div>
+                        {errors.evaluatee_signature && (
+                          <span className="cobs-sc__inline-error">
+                            <ErrorOutlineIcon sx={{ fontSize: 11 }} />
+                            {errors.evaluatee_signature}
+                          </span>
+                        )}
+                      </div>
                     )}
                   </div>
 
@@ -1770,18 +1839,7 @@ const COBSStartCheckingDialog = ({
         <DialogActions className="cobs-sc__footer">
           {viewMode ? (
             <>
-              <div className="cobs-sc__footer-left">
-                {canAddSignature && (
-                  <Button
-                    variant="contained"
-                    startIcon={<DrawIcon sx={{ fontSize: 16 }} />}
-                    onClick={() => setSignatureOpen(true)}
-                    disabled={isSigning}
-                    className="cobs-sc__btn-submit">
-                    {isSigning ? "Saving..." : "Add Signature"}
-                  </Button>
-                )}
-              </div>
+              <div className="cobs-sc__footer-left" />
               <div className="cobs-sc__footer-right">
                 <Button
                   variant="text"

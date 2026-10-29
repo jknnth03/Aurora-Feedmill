@@ -245,6 +245,18 @@
       vertical-align: middle;
     }
 
+    // Attachment column header (spans both header rows)
+    &--attachment {
+      min-width: 170px;
+      vertical-align: middle;
+      text-align: center;
+      border-left: 2px solid $border-color;
+
+      [data-theme="dark"] & {
+        border-left-color: rgba(255, 255, 255, 0.1);
+      }
+    }
+
     &--group {
       text-align: center;
       font-size: 0.75rem;
@@ -378,6 +390,21 @@
       padding: 6px 8px;
     }
 
+    // Attachment cell (same look as the COBS photo cell, view-only)
+    &--attachment {
+      text-align: left;
+      padding: 6px 10px;
+      min-width: 170px;
+      vertical-align: middle;
+      border-left: 2px solid $border-color;
+      word-break: break-word;
+      white-space: normal;
+
+      [data-theme="dark"] & {
+        border-left-color: rgba(255, 255, 255, 0.1);
+      }
+    }
+
     [data-theme="dark"] & {
       color: rgba(255, 255, 255, 0.8);
       border-color: rgba(255, 255, 255, 0.07);
@@ -465,6 +492,65 @@
 
     [data-theme="dark"] & {
       border-color: rgba(255, 255, 255, 0.25);
+    }
+  }
+
+  // ---------------------------------------------------------------------
+  // Attachment cell (view-only) — mirrors cobs-sc__attach-file-*
+  // ---------------------------------------------------------------------
+  &__attach-file-list {
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+  }
+
+  &__attach-file-row {
+    display: flex;
+    align-items: center;
+    gap: 4px;
+  }
+
+  &__attach-file-name {
+    font-size: 0.68rem;
+    font-family: "Poppins", sans-serif;
+    color: $primary-main;
+    max-width: 110px;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+
+    [data-theme="dark"] & {
+      color: $secondary-main;
+    }
+  }
+
+  &__attach-eye {
+    color: $primary-main !important;
+    opacity: 0.7;
+    flex-shrink: 0;
+    transition: opacity 0.15s !important;
+
+    &:hover {
+      opacity: 1;
+      background: rgba($primary-main, 0.08) !important;
+    }
+
+    [data-theme="dark"] & {
+      color: $secondary-main !important;
+    }
+  }
+
+  &__no-attach {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    gap: 4px;
+    font-size: 0.72rem;
+    color: $text-muted;
+    font-family: "Poppins", sans-serif;
+
+    [data-theme="dark"] & {
+      color: rgba(255, 255, 255, 0.3);
     }
   }
 
@@ -663,6 +749,36 @@
     }
   }
 
+  &__btn-reject {
+    font-family: "Poppins", sans-serif !important;
+    font-size: 0.78rem !important;
+    font-weight: 600 !important;
+    border-radius: 8px !important;
+    padding: 7px 22px !important;
+    text-transform: uppercase !important;
+    box-shadow: none !important;
+    color: #d32f2f !important;
+    border-color: #d32f2f !important;
+
+    &:hover {
+      background-color: rgba(211, 47, 47, 0.08) !important;
+      box-shadow: none !important;
+    }
+
+    &:disabled {
+      opacity: 0.5 !important;
+    }
+
+    [data-theme="dark"] & {
+      color: #ef9a9a !important;
+      border-color: #ef9a9a !important;
+
+      &:hover {
+        background-color: rgba(239, 154, 154, 0.1) !important;
+      }
+    }
+  }
+
   &__btn-approve {
     font-family: "Poppins", sans-serif !important;
     font-size: 0.78rem !important;
@@ -755,6 +871,11 @@
       min-width: 62px;
     }
 
+    &__th--attachment,
+    &__td--attachment {
+      min-width: 140px;
+    }
+
     &__graph-label {
       min-width: 120px;
       font-size: 0.72rem;
@@ -786,6 +907,11 @@
     &__th--col,
     &__th--obs-sub {
       min-width: 54px;
+    }
+
+    &__th--attachment,
+    &__td--attachment {
+      min-width: 120px;
     }
 
     &__graph-percent {

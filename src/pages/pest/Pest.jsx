@@ -41,14 +41,13 @@ const STATUS_CHIP_MAP = {
 const getLatestEntry = (entries) =>
   entries.reduce((a, b) => (b.batch_no > a.batch_no ? b : a));
 
+// A period only counts as done once the batch status itself says so.
+// NOTE: is_completed only means the checklist was submitted (not draft) —
+// it does NOT mean it was already acknowledged/approved, so it must not be
+// used here, otherwise "For Approval" periods get counted as completed.
 const isPeriodDone = (batch) => {
   const status = batch?.status?.toLowerCase() ?? "";
-  return (
-    Number(batch?.is_completed) === 1 ||
-    status === "completed" ||
-    status === "done" ||
-    status === "approved"
-  );
+  return status === "completed" || status === "done" || status === "approved";
 };
 
 const getCompletedPeriodsCount = (periodMap) => {

@@ -25,7 +25,11 @@ export const buildValidationSchema = (questionnaireData) => {
     start_at: Yup.string().trim().required("Date is required."),
     temporal_audit: Yup.string().trim().required("Temporal Audit is required."),
     good_points: Yup.string().trim().required("Good Points is required."),
-    remarks: Yup.string().trim().required("Remarks is required."),
+    remarks: Yup.string().trim().nullable(),
+    evaluatee: Yup.string().trim().required("Evaluatee is required."),
+    evaluatee_signature: Yup.string().required(
+      "Evaluatee signature is required.",
+    ),
   });
 };
 
@@ -36,6 +40,8 @@ export const buildValidationValues = (
   temporalAudit,
   goodPoints,
   othersRemarks,
+  evaluatee,
+  evaluateeSignature,
   questionnaireData,
 ) => {
   const values = {
@@ -43,6 +49,8 @@ export const buildValidationValues = (
     temporal_audit: temporalAudit,
     good_points: goodPoints,
     remarks: othersRemarks,
+    evaluatee,
+    evaluatee_signature: evaluateeSignature,
   };
 
   questionnaireData?.items?.forEach((category) => {
@@ -67,6 +75,8 @@ export const validateForm = async (
     temporalAudit,
     goodPoints,
     othersRemarks,
+    evaluatee,
+    evaluateeSignature,
     questionnaireData,
   },
 ) => {
@@ -84,6 +94,8 @@ export const validateForm = async (
     temporalAudit,
     goodPoints,
     othersRemarks,
+    evaluatee,
+    evaluateeSignature,
     questionnaireData,
   );
 

@@ -296,6 +296,13 @@
       border-right: 2px solid #000000 !important;
     }
 
+    // Attachment column header (spans both header rows)
+    &--attachment {
+      width: 150px;
+      vertical-align: middle;
+      text-align: center;
+    }
+
     &--group {
       text-align: center;
       font-size: 0.75rem;
@@ -514,6 +521,15 @@
       padding: 6px 8px;
     }
 
+    // Attachment column cell (same look as COBS photo cell)
+    &--attachment {
+      text-align: left;
+      padding: 6px 10px;
+      vertical-align: top;
+      word-break: break-word;
+      white-space: normal;
+    }
+
     &--error {
       background: rgba(#e53935, 0.04);
     }
@@ -653,6 +669,157 @@
 
     [data-theme="dark"] & {
       border-color: rgba(255, 255, 255, 0.25);
+    }
+  }
+
+  // ---------------------------------------------------------------------
+  // Attachment cell (edit mode) — mirrors cobs-sc__attach-*
+  // ---------------------------------------------------------------------
+  &__attach-list {
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+    align-items: flex-start;
+  }
+
+  &__attach-item {
+    display: flex;
+    align-items: center;
+    gap: 4px;
+  }
+
+  &__attach-name {
+    font-size: 0.65rem;
+    font-family: "Poppins", sans-serif;
+    color: $primary-main;
+    max-width: 80px;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+    cursor: default;
+
+    [data-theme="dark"] & {
+      color: $secondary-main;
+    }
+  }
+
+  &__attach-remove {
+    color: $status-error !important;
+    opacity: 0.6;
+    flex-shrink: 0;
+    transition: opacity 0.15s !important;
+
+    &:hover {
+      opacity: 1;
+      background: rgba($status-error, 0.08) !important;
+    }
+  }
+
+  &__attach-btn {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    gap: 3px;
+    width: 100%;
+    border: none;
+    background: transparent;
+    cursor: pointer;
+    padding: 4px 6px;
+    border-radius: 6px;
+    color: $text-muted;
+    text-align: center;
+    transition:
+      color 0.15s,
+      background 0.15s;
+    font-family: "Poppins", sans-serif;
+
+    span {
+      font-size: 0.65rem;
+    }
+
+    &:hover {
+      color: $primary-main;
+      background: rgba($primary-main, 0.06);
+    }
+
+    &--more {
+      flex-direction: row;
+      gap: 4px;
+      font-size: 0.65rem;
+      margin-top: 2px;
+      color: $primary-main;
+
+      [data-theme="dark"] & {
+        color: $secondary-main;
+      }
+    }
+
+    [data-theme="dark"] & {
+      color: rgba(255, 255, 255, 0.4);
+
+      &:hover {
+        color: $secondary-main;
+        background: rgba($secondary-main, 0.08);
+      }
+    }
+  }
+
+  // ---------------------------------------------------------------------
+  // Attachment cell (view mode) — mirrors cobs-sc__attach-file-*
+  // ---------------------------------------------------------------------
+  &__attach-file-list {
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+  }
+
+  &__attach-file-row {
+    display: flex;
+    align-items: center;
+    gap: 4px;
+  }
+
+  &__attach-file-name {
+    font-size: 0.68rem;
+    font-family: "Poppins", sans-serif;
+    color: $primary-main;
+    max-width: 90px;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+
+    [data-theme="dark"] & {
+      color: $secondary-main;
+    }
+  }
+
+  &__attach-eye {
+    color: $primary-main !important;
+    opacity: 0.7;
+    flex-shrink: 0;
+    transition: opacity 0.15s !important;
+
+    &:hover {
+      opacity: 1;
+      background: rgba($primary-main, 0.08) !important;
+    }
+
+    [data-theme="dark"] & {
+      color: $secondary-main !important;
+    }
+  }
+
+  &__no-attach {
+    display: flex;
+    align-items: center;
+    gap: 4px;
+    font-size: 0.72rem;
+    color: $text-muted;
+    font-family: "Poppins", sans-serif;
+
+    [data-theme="dark"] & {
+      color: rgba(255, 255, 255, 0.3);
     }
   }
 

@@ -36,8 +36,6 @@ import {
   useGetAcknowledgementSettingQuery,
 } from "../../../features/api/masterlist/acknowledgementSettingsApi";
 import {
-  useGetEvaluatorsQuery,
-  useGetApproversQuery,
   useGetQaQuery,
   useGetQaHeadsQuery,
 } from "../../../features/api/usermanagement/userApi";
@@ -119,8 +117,6 @@ const AcknowledgementSettingsModal = ({
   const [mode, setMode] = useState("add");
   const [name, setName] = useState("");
   const [sectionId, setSectionId] = useState("");
-  const [approverId, setApproverId] = useState("");
-  const [evaluatorId, setEvaluatorId] = useState("");
   const [hierarchy, setHierarchy] = useState([]);
   const [selectedApprover, setSelectedApprover] = useState("");
   const [errors, setErrors] = useState({});
@@ -132,42 +128,29 @@ const AcknowledgementSettingsModal = ({
 
   const isAddOrEdit = mode === "add" || mode === "edit";
 
-  const { data: settingDetail, isFetching: isFetchingDetail } =
-    useGetAcknowledgementSettingQuery(setting?.id, {
-      skip: !open || !isEditMode,
-    });
+  const {
+    data: settingDetail,
+    isFetching: isFetchingDetail,
+    refetch: refetchDetail,
+  } = useGetAcknowledgementSettingQuery(setting?.id, {
+    skip: !open || !isEditMode,
+    refetchOnMountOrArgChange: true,
+  });
 
   const { data: sectionsData, isFetching: isLoadingSections } =
     useGetSectionsQuery(undefined, { skip: !open || !isAddOrEdit });
 
   const sections = sectionsData?.data ?? sectionsData ?? [];
 
-  const selectedSection = sections.find((s) => String(s.id) === sectionId);
-  const selectedSectionName = selectedSection?.name?.toUpperCase() ?? "";
-  const isCOBS = selectedSectionName === "COBS";
-  const isBirds = selectedSectionName === "BIRDS";
-  const isPests = selectedSectionName === "PESTS";
-
-  const skipEvaluators = !open || !isAddOrEdit || !isCOBS;
-  const skipApprovers = !open || !isAddOrEdit || !isCOBS;
-  const skipQa = !open || !isAddOrEdit || (!isBirds && !isPests);
-  const skipQaHeads = !open || !isAddOrEdit || (!isCOBS && !isBirds);
-
-  const { data: evaluatorsData, isFetching: isLoadingEvaluators } =
-    useGetEvaluatorsQuery(undefined, { skip: skipEvaluators });
-
-  const { data: approversData, isFetching: isLoadingApprovers } =
-    useGetApproversQuery(undefined, { skip: skipApprovers });
+  const skipAcknowledgers = !open || !isAddOrEdit;
 
   const { data: qaData, isFetching: isLoadingQa } = useGetQaQuery(undefined, {
-    skip: skipQa,
+    skip: skipAcknowledgers,
   });
 
   const { data: qaHeadsData, isFetching: isLoadingQaHeads } =
-    useGetQaHeadsQuery(undefined, { skip: skipQaHeads });
+    useGetQaHeadsQuery(undefined, { skip: skipAcknowledgers });
 
-  const evaluators = normalizeList(evaluatorsData);
-  const approvers = normalizeList(approversData);
   const qa = normalizeList(qaData);
   const qaHeads = normalizeList(qaHeadsData);
 
@@ -176,20 +159,9 @@ const AcknowledgementSettingsModal = ({
       (item, idx, self) => self.findIndex((u) => u.id === item.id) === idx,
     );
 
-  const cobsAcknowledgers = dedupeById([...approvers, ...qaHeads]);
-  const birdsAcknowledgers = dedupeById([...qa, ...qaHeads]);
-  const acknowledgerOptions = isCOBS
-    ? cobsAcknowledgers
-    : isBirds
-      ? birdsAcknowledgers
-      : [];
+  const acknowledgerOptions = dedupeById([...qa, ...qaHeads]);
 
-  const isLoadingAcknowledgers =
-    (isCOBS && (isLoadingApprovers || isLoadingQaHeads)) ||
-    (isBirds && (isLoadingQa || isLoadingQaHeads));
-
-  const isLoadingApproverField = isPests && isLoadingQa;
-  const pestApprovers = isPests ? qa : [];
+  const isLoadingAcknowledgers = isLoadingQa || isLoadingQaHeads;
 
   const [storeSetting, { isLoading: isStoring }] =
     useStoreAcknowledgementSettingMutation();
@@ -202,15 +174,10 @@ const AcknowledgementSettingsModal = ({
   const sensors = useSensors(useSensor(PointerSensor));
 
   const detail = settingDetail?.data ?? settingDetail;
-  const detailSectionName = detail?.sections?.name?.toUpperCase() ?? "";
-  const isDetailPests = detailSectionName === "PESTS";
-  const isDetailCOBS = detailSectionName === "COBS";
 
   const populateFormFromDetail = (d) => {
     setName(d?.name ?? "");
     setSectionId(d?.sections?.id ? String(d.sections.id) : "");
-    setApproverId(d?.approver?.id ? String(d.approver.id) : "");
-    setEvaluatorId(d?.user?.id ? String(d.user.id) : "");
     setHierarchy(
       Array.isArray(d?.hierarchy)
         ? d.hierarchy.map((item) =>
@@ -225,8 +192,6 @@ const AcknowledgementSettingsModal = ({
       setMode("add");
       setName("");
       setSectionId("");
-      setApproverId("");
-      setEvaluatorId("");
       setHierarchy([]);
       setSelectedApprover("");
       setErrors({});
@@ -238,22 +203,10 @@ const AcknowledgementSettingsModal = ({
       setMode("add");
       setName("");
       setSectionId("");
-      setApproverId("");
-      setEvaluatorId("");
       setHierarchy([]);
       setSelectedApprover("");
     }
   }, [open, isEditMode]);
-
-  useEffect(() => {
-    if (sectionId && mode === "add") {
-      setApproverId("");
-      setEvaluatorId("");
-      setHierarchy([]);
-      setSelectedApprover("");
-      setErrors({});
-    }
-  }, [sectionId]);
 
   useEffect(() => {
     if (isEditMode && settingDetail && mode === "edit") {
@@ -278,16 +231,8 @@ const AcknowledgementSettingsModal = ({
     const errs = {};
     if (!name.trim()) errs.name = "Name is required.";
     if (!sectionId) errs.section_id = "Section is required.";
-    if (isPests) {
-      if (!approverId) errs.approver_id = "Approver is required.";
-    } else if (isCOBS) {
-      if (!evaluatorId) errs.evaluator_id = "Evaluator is required.";
-      if (hierarchy.length === 0)
-        errs.hierarchy = "At least one acknowledger is required.";
-    } else if (isBirds) {
-      if (hierarchy.length === 0)
-        errs.hierarchy = "At least one acknowledger is required.";
-    }
+    if (hierarchy.length === 0)
+      errs.hierarchy = "At least one acknowledger is required.";
     return errs;
   };
 
@@ -335,20 +280,13 @@ const AcknowledgementSettingsModal = ({
       const payload = {
         name: name.trim(),
         section_id: Number(sectionId),
+        hierarchy: hierarchy.map(Number),
       };
-
-      if (isPests) {
-        payload.user_id = Number(approverId);
-        payload.hierarchy = [];
-      } else if (isCOBS) {
-        payload.user_id = Number(evaluatorId);
-        payload.hierarchy = hierarchy.map(Number);
-      } else {
-        payload.hierarchy = hierarchy.map(Number);
-      }
 
       if (mode === "edit") {
         await updateSetting({ id: setting.id, ...payload }).unwrap();
+        // Refetch the detail so the modal shows the latest data
+        await refetchDetail();
         onSuccess?.("Setting updated successfully.");
         setMode("view");
       } else {
@@ -370,12 +308,7 @@ const AcknowledgementSettingsModal = ({
   const isBusy = isLoading || isSubmitting || isFetchingDetail;
 
   const isFormDataLoading =
-    isAddOrEdit &&
-    (isLoadingSections ||
-      (sectionId &&
-        ((isCOBS && (isLoadingEvaluators || isLoadingAcknowledgers)) ||
-          (isBirds && isLoadingAcknowledgers) ||
-          (isPests && isLoadingApproverField))));
+    isAddOrEdit && (isLoadingSections || isLoadingAcknowledgers);
 
   const showSkeleton = isFetchingDetail || (isAddOrEdit && isFormDataLoading);
 
@@ -446,163 +379,79 @@ const AcknowledgementSettingsModal = ({
         )}
       </div>
 
-      {sectionId && isPests && (
-        <div className="acksm__field">
-          <label className="acksm__label">
-            Approver <RequiredStar />
-          </label>
+      <div className="acksm__field">
+        <label className="acksm__label">
+          Acknowledger Sequence <RequiredStar />
+        </label>
+        <div className="acksm__approver-row">
           <FormControl
             fullWidth
             size="small"
-            className={`acksm__select-control${errors.approver_id ? " acksm__select-control--error" : ""}`}>
+            className={`acksm__select-control${errors.hierarchy ? " acksm__select-control--error" : ""}`}>
             <Select
-              value={approverId}
-              onChange={(e) => {
-                setApproverId(e.target.value);
-                if (e.target.value) clearFieldError("approver_id");
-              }}
+              value={selectedApprover}
+              onChange={(e) => setSelectedApprover(e.target.value)}
               displayEmpty
-              disabled={isBusy || isLoadingApproverField}
+              disabled={isBusy || isLoadingAcknowledgers}
               className="acksm__select"
               MenuProps={{
                 PaperProps: { className: "acksm__select-menu" },
               }}>
               <MenuItem value="" disabled>
-                {isLoadingApproverField ? "Loading..." : "Select approver"}
+                {isLoadingAcknowledgers ? "Loading..." : "Select Acknowledger"}
               </MenuItem>
-              {pestApprovers.map((u) => (
+              {availableAcknowledgers.map((u) => (
                 <MenuItem key={u.id} value={String(u.id)}>
                   {u.full_name || `User #${u.id}`}
                 </MenuItem>
               ))}
             </Select>
           </FormControl>
-          {errors.approver_id && (
-            <span className="acksm__inline-error">
-              <ErrorOutlineIcon sx={{ fontSize: 11 }} />
-              {errors.approver_id}
-            </span>
-          )}
+          <Button
+            variant="outlined"
+            className="acksm__add-approver-btn"
+            onClick={handleAddApprover}
+            disabled={!selectedApprover || isBusy}>
+            + ADD
+          </Button>
         </div>
-      )}
+        {errors.hierarchy && (
+          <span className="acksm__inline-error">
+            <ErrorOutlineIcon sx={{ fontSize: 11 }} />
+            {errors.hierarchy}
+          </span>
+        )}
 
-      {sectionId && isCOBS && (
-        <div className="acksm__field">
-          <label className="acksm__label">
-            Evaluator <RequiredStar />
-          </label>
-          <FormControl
-            fullWidth
-            size="small"
-            className={`acksm__select-control${errors.evaluator_id ? " acksm__select-control--error" : ""}`}>
-            <Select
-              value={evaluatorId}
-              onChange={(e) => {
-                setEvaluatorId(e.target.value);
-                if (e.target.value) clearFieldError("evaluator_id");
-              }}
-              displayEmpty
-              disabled={isBusy || isLoadingEvaluators}
-              className="acksm__select"
-              MenuProps={{
-                PaperProps: { className: "acksm__select-menu" },
-              }}>
-              <MenuItem value="" disabled>
-                {isLoadingEvaluators ? "Loading..." : "Select evaluator"}
-              </MenuItem>
-              {evaluators.map((u) => (
-                <MenuItem key={u.id} value={String(u.id)}>
-                  {u.full_name || `User #${u.id}`}
-                </MenuItem>
-              ))}
-            </Select>
-          </FormControl>
-          {errors.evaluator_id && (
-            <span className="acksm__inline-error">
-              <ErrorOutlineIcon sx={{ fontSize: 11 }} />
-              {errors.evaluator_id}
-            </span>
-          )}
-        </div>
-      )}
-
-      {sectionId && (isCOBS || isBirds) && (
-        <div className="acksm__field">
-          <label className="acksm__label">
-            Acknowledger Sequence <RequiredStar />
-          </label>
-          <div className="acksm__approver-row">
-            <FormControl
-              fullWidth
-              size="small"
-              className={`acksm__select-control${errors.hierarchy ? " acksm__select-control--error" : ""}`}>
-              <Select
-                value={selectedApprover}
-                onChange={(e) => setSelectedApprover(e.target.value)}
-                displayEmpty
-                disabled={isBusy || isLoadingAcknowledgers}
-                className="acksm__select"
-                MenuProps={{
-                  PaperProps: { className: "acksm__select-menu" },
-                }}>
-                <MenuItem value="" disabled>
-                  {isLoadingAcknowledgers
-                    ? "Loading..."
-                    : "Select Acknowledger"}
-                </MenuItem>
-                {availableAcknowledgers.map((u) => (
-                  <MenuItem key={u.id} value={String(u.id)}>
-                    {u.full_name || `User #${u.id}`}
-                  </MenuItem>
-                ))}
-              </Select>
-            </FormControl>
-            <Button
-              variant="outlined"
-              className="acksm__add-approver-btn"
-              onClick={handleAddApprover}
-              disabled={!selectedApprover || isBusy}>
-              + ADD
-            </Button>
-          </div>
-          {errors.hierarchy && (
-            <span className="acksm__inline-error">
-              <ErrorOutlineIcon sx={{ fontSize: 11 }} />
-              {errors.hierarchy}
-            </span>
-          )}
-
-          {hierarchy.length > 0 && (
-            <DndContext
-              sensors={sensors}
-              collisionDetection={closestCenter}
-              onDragEnd={handleDragEnd}>
-              <SortableContext
-                items={hierarchy}
-                strategy={verticalListSortingStrategy}>
-                <div className="acksm__hierarchy-list">
-                  {hierarchy.map((id, index) => {
-                    const user = acknowledgerOptions.find(
-                      (u) => String(u.id) === id,
-                    );
-                    return (
-                      <SortableItem
-                        key={id}
-                        id={id}
-                        index={index}
-                        name={user?.full_name}
-                        position={user?.position}
-                        onRemove={handleRemoveApprover}
-                        disabled={isBusy}
-                      />
-                    );
-                  })}
-                </div>
-              </SortableContext>
-            </DndContext>
-          )}
-        </div>
-      )}
+        {hierarchy.length > 0 && (
+          <DndContext
+            sensors={sensors}
+            collisionDetection={closestCenter}
+            onDragEnd={handleDragEnd}>
+            <SortableContext
+              items={hierarchy}
+              strategy={verticalListSortingStrategy}>
+              <div className="acksm__hierarchy-list">
+                {hierarchy.map((id, index) => {
+                  const user = acknowledgerOptions.find(
+                    (u) => String(u.id) === id,
+                  );
+                  return (
+                    <SortableItem
+                      key={id}
+                      id={id}
+                      index={index}
+                      name={user?.full_name}
+                      position={user?.position}
+                      onRemove={handleRemoveApprover}
+                      disabled={isBusy}
+                    />
+                  );
+                })}
+              </div>
+            </SortableContext>
+          </DndContext>
+        )}
+      </div>
 
       {errors._submit && (
         <span className="acksm__inline-error acksm__inline-error--block">
@@ -689,54 +538,24 @@ const AcknowledgementSettingsModal = ({
               />
             </div>
 
-            {isDetailPests ? (
-              <div className="acksm__field">
-                <label className="acksm__label">Approver</label>
-                <input
-                  type="text"
-                  className="acksm__input"
-                  value={detail?.approver?.name ?? "—"}
-                  disabled
-                  readOnly
-                />
-              </div>
-            ) : (
-              <>
-                {isDetailCOBS && (
-                  <div className="acksm__field">
-                    <label className="acksm__label">Evaluator</label>
-                    <input
-                      type="text"
-                      className="acksm__input"
-                      value={detail?.user?.name ?? "—"}
-                      disabled
-                      readOnly
+            <div className="acksm__field">
+              <label className="acksm__label">Acknowledger Sequence</label>
+              {Array.isArray(detail?.hierarchy) &&
+              detail.hierarchy.length > 0 ? (
+                <div className="acksm__hierarchy-list">
+                  {detail.hierarchy.map((item, index) => (
+                    <ViewItem
+                      key={item.id}
+                      index={index}
+                      name={item.name}
+                      position={item.role}
                     />
-                  </div>
-                )}
-
-                <div className="acksm__field">
-                  <label className="acksm__label">Acknowledger Sequence</label>
-                  {Array.isArray(detail?.hierarchy) &&
-                  detail.hierarchy.length > 0 ? (
-                    <div className="acksm__hierarchy-list">
-                      {detail.hierarchy.map((item, index) => (
-                        <ViewItem
-                          key={item.id}
-                          index={index}
-                          name={item.name}
-                          position={item.role}
-                        />
-                      ))}
-                    </div>
-                  ) : (
-                    <span className="acksm__empty-hint">
-                      No acknowledgers set.
-                    </span>
-                  )}
+                  ))}
                 </div>
-              </>
-            )}
+              ) : (
+                <span className="acksm__empty-hint">No acknowledgers set.</span>
+              )}
+            </div>
           </div>
         ) : (
           renderFormFields()

@@ -26,7 +26,6 @@ const COLUMNS = [
   { key: "id", label: "ID", sortable: true },
   { key: "section", label: "Section", sortable: false },
   { key: "name", label: "Name", sortable: true },
-  { key: "evaluator", label: "Evaluator", sortable: false },
   {
     key: "first_to_acknowledge",
     label: "First to Acknowledge",
@@ -59,15 +58,16 @@ const AcknowledgementSettings = () => {
 
   const currentStatus = showArchived ? "inactive" : "active";
 
-  const { data, isFetching, error } = useGetAcknowledgementSettingsQuery(
-    {
-      status: currentStatus,
-      search: debouncedSearch,
-      page,
-      per_page: rowsPerPage,
-    },
-    { refetchOnMountOrArgChange: true },
-  );
+  const { data, isFetching, error, refetch } =
+    useGetAcknowledgementSettingsQuery(
+      {
+        status: currentStatus,
+        search: debouncedSearch,
+        page,
+        per_page: rowsPerPage,
+      },
+      { refetchOnMountOrArgChange: true },
+    );
 
   const [changeStatus, { isLoading: isChangingStatus }] =
     useChangeAcknowledgementSettingStatusMutation();
@@ -106,6 +106,7 @@ const AcknowledgementSettings = () => {
     setSnackbar({ open: true, message, severity: "success" });
     setModalOpen(false);
     setSelectedSetting(null);
+    refetch();
   };
 
   const handleArchiveClick = (row) => {
@@ -160,18 +161,6 @@ const AcknowledgementSettings = () => {
 
   const enrichedData = tableData.map((row) => {
     const hierarchy = Array.isArray(row.hierarchy) ? row.hierarchy : [];
-    const isPests = row.sections?.name?.toUpperCase() === "PESTS";
-
-    if (isPests) {
-      return {
-        ...row,
-        section: row.sections?.name ?? "—",
-        evaluator: "—",
-        first_to_acknowledge: row.user?.name ?? "—",
-        last_to_acknowledge: "—",
-      };
-    }
-
     const first = hierarchy[0];
     const last = hierarchy[hierarchy.length - 1];
     const isSame = hierarchy.length <= 1;
@@ -179,7 +168,6 @@ const AcknowledgementSettings = () => {
     return {
       ...row,
       section: row.sections?.name ?? "—",
-      evaluator: row.user?.name ?? "—",
       first_to_acknowledge: first?.name ?? "—",
       last_to_acknowledge: isSame ? "—" : (last?.name ?? "—"),
     };

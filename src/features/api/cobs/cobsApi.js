@@ -20,18 +20,22 @@ export const cobsApi = apiSlice.injectEndpoints({
       invalidatesTags: ["Cobs"],
     }),
 
+    // Store / draft / submit: one multipart (FormData) request
+    // body: batch_no (optional), checklist_id, start_at, unit_id, response[n], image[n][m]
     storeCobBatch: builder.mutation({
       query: (body) => ({
-        url: "/api/responses/batches",
+        url: "/api/responses",
         method: "POST",
         body,
       }),
     }),
 
+    // Kept so other files that still import these hooks don't break.
+    // Both now hit the same endpoint as storeCobBatch.
     updateCobBatch: builder.mutation({
-      query: ({ batchNo, body }) => ({
-        url: `/api/responses/batches/${batchNo}`,
-        method: "PATCH",
+      query: ({ body }) => ({
+        url: "/api/responses",
+        method: "POST",
         body,
       }),
     }),
@@ -44,10 +48,11 @@ export const cobsApi = apiSlice.injectEndpoints({
       }),
     }),
 
-    submitCobBatch: builder.mutation({
-      query: (batchNo) => ({
-        url: `/api/responses/batches/${batchNo}/submit`,
+    submitCob: builder.mutation({
+      query: ({ body }) => ({
+        url: "/api/responses",
         method: "POST",
+        body,
       }),
     }),
 
@@ -93,7 +98,7 @@ export const {
   useStoreCobBatchMutation,
   useUpdateCobBatchMutation,
   useUploadResponseImagesMutation,
-  useSubmitCobBatchMutation,
+  useSubmitCobMutation,
   useGetQuestionnaireQuery,
   useEvaluateResponseMutation,
   useMergeCobsMutation,
