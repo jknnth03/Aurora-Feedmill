@@ -11,6 +11,39 @@ export const cobsApi = apiSlice.injectEndpoints({
       providesTags: ["Cobs"],
     }),
 
+    getReturnedCobs: builder.query({
+      query: (params = {}) => ({
+        url: "/api/responses/returned",
+        params,
+      }),
+      providesTags: ["Cobs"],
+    }),
+
+    getSummaryReport: builder.query({
+      query: (params = {}) => ({
+        url: "/api/responses/summary",
+        params,
+      }),
+      providesTags: ["Cobs"],
+    }),
+
+    getCobsReport: builder.query({
+      query: (params = {}) => ({
+        url: "/api/reports/cobs",
+        params,
+      }),
+      providesTags: ["Cobs"],
+    }),
+
+    exportCobsReport: builder.query({
+      query: (params = {}) => ({
+        url: "/api/reports/cobs/export",
+        params,
+        responseHandler: (response) => response.blob(),
+      }),
+      keepUnusedDataFor: 0,
+    }),
+
     createCob: builder.mutation({
       query: (body) => ({
         url: "/api/responses",
@@ -20,8 +53,6 @@ export const cobsApi = apiSlice.injectEndpoints({
       invalidatesTags: ["Cobs"],
     }),
 
-    // Store / draft / submit: one multipart (FormData) request
-    // body: batch_no (optional), checklist_id, start_at, unit_id, response[n], image[n][m]
     storeCobBatch: builder.mutation({
       query: (body) => ({
         url: "/api/responses",
@@ -30,8 +61,6 @@ export const cobsApi = apiSlice.injectEndpoints({
       }),
     }),
 
-    // Kept so other files that still import these hooks don't break.
-    // Both now hit the same endpoint as storeCobBatch.
     updateCobBatch: builder.mutation({
       query: ({ body }) => ({
         url: "/api/responses",
@@ -94,6 +123,11 @@ export const cobsApi = apiSlice.injectEndpoints({
 
 export const {
   useGetCobsQuery,
+  useGetReturnedCobsQuery,
+  useGetSummaryReportQuery,
+  useGetCobsReportQuery,
+  useLazyGetCobsReportQuery,
+  useLazyExportCobsReportQuery,
   useCreateCobMutation,
   useStoreCobBatchMutation,
   useUpdateCobBatchMutation,

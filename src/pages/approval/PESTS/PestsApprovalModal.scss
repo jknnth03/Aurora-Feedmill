@@ -245,7 +245,6 @@
       vertical-align: middle;
     }
 
-    // Attachment column header (spans both header rows)
     &--attachment {
       min-width: 170px;
       vertical-align: middle;
@@ -390,7 +389,6 @@
       padding: 6px 8px;
     }
 
-    // Attachment cell (same look as the COBS photo cell, view-only)
     &--attachment {
       text-align: left;
       padding: 6px 10px;
@@ -495,9 +493,6 @@
     }
   }
 
-  // ---------------------------------------------------------------------
-  // Attachment cell (view-only) — mirrors cobs-sc__attach-file-*
-  // ---------------------------------------------------------------------
   &__attach-file-list {
     display: flex;
     flex-direction: column;
@@ -719,7 +714,6 @@
       color: rgba(255, 255, 255, 0.85);
     }
   }
-
   &__footer {
     padding: 12px 20px !important;
     border-top: 1px solid $border-color;
@@ -743,6 +737,7 @@
     font-weight: 500 !important;
     color: $text-muted !important;
     text-transform: uppercase !important;
+    margin-right: auto !important;
 
     &:hover {
       color: $primary-main !important;
@@ -801,6 +796,227 @@
 
     [data-theme="dark"] & {
       background-color: $secondary-main !important;
+    }
+  }
+
+  &__signatories-row {
+    display: flex;
+    gap: 40px;
+    justify-content: flex-end;
+    align-items: flex-end;
+    margin-top: 20px;
+    padding-top: 18px;
+    border-top: 1px dashed $border-color;
+
+    [data-theme="dark"] & {
+      border-top-color: rgba(255, 255, 255, 0.08);
+    }
+  }
+
+  &__signatory-item {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: 4px;
+    min-width: 110px;
+  }
+
+  &__signatory-label {
+    font-size: 0.72rem;
+    font-weight: 600;
+    color: $text-muted;
+    font-family: "Poppins", sans-serif;
+    letter-spacing: 0.02em;
+    text-transform: uppercase;
+    margin-bottom: 4px;
+
+    [data-theme="dark"] & {
+      color: rgba(255, 255, 255, 0.4);
+    }
+  }
+
+  &__signatory-img-box {
+    width: 110px;
+    height: 52px;
+    border-bottom: 1.5px solid $text-primary;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    overflow: hidden;
+
+    &--empty {
+      border-bottom: 1.5px solid $border-color;
+    }
+
+    &--clickable {
+      cursor: zoom-in;
+      transition: opacity 0.18s;
+
+      &:hover {
+        opacity: 0.8;
+      }
+    }
+
+    [data-theme="dark"] & {
+      border-bottom-color: rgba(255, 255, 255, 0.5);
+
+      &--empty {
+        border-bottom-color: rgba(255, 255, 255, 0.15);
+      }
+    }
+  }
+
+  &__signatory-img {
+    max-width: 100%;
+    max-height: 100%;
+    object-fit: contain;
+
+    [data-theme="dark"] & {
+      filter: invert(1) brightness(1.2);
+    }
+  }
+
+  &__signatory-name {
+    font-size: 0.74rem;
+    font-weight: 600;
+    color: $text-primary;
+    font-family: "Poppins", sans-serif;
+    text-align: center;
+    margin-top: 2px;
+
+    [data-theme="dark"] & {
+      color: rgba(255, 255, 255, 0.75);
+    }
+  }
+
+  &__sig-preview-paper {
+    border-radius: 14px !important;
+    background: $bg-main !important;
+    box-shadow: 0 16px 56px rgba(0, 0, 0, 0.2) !important;
+    overflow: hidden !important;
+    font-family: "Poppins", sans-serif !important;
+  }
+
+  &__sig-preview-header {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    padding: 13px 18px;
+    background: $primary-main;
+
+    [data-theme="dark"] & {
+      background: $secondary-main;
+    }
+  }
+
+  &__sig-preview-header-left {
+    display: flex;
+    align-items: center;
+    gap: 9px;
+  }
+
+  &__sig-preview-header-icon {
+    color: #fff !important;
+    font-size: 19px !important;
+  }
+
+  &__sig-preview-title {
+    font-size: 0.92rem;
+    font-weight: 700;
+    color: #fff;
+    font-family: "Poppins", sans-serif;
+    letter-spacing: 0.01em;
+  }
+
+  &__sig-preview-close {
+    color: rgba(255, 255, 255, 0.75) !important;
+    transition:
+      color 0.15s,
+      background 0.15s;
+
+    &:hover {
+      color: #fff !important;
+      background: rgba(255, 255, 255, 0.18) !important;
+    }
+  }
+
+  &__sig-preview-body {
+    padding: 24px 24px 20px;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: 16px;
+    background: rgba($primary-main, 0.06);
+
+    [data-theme="dark"] & {
+      background: $bg-main;
+    }
+  }
+
+  &__sig-preview-frame {
+    width: 100%;
+    background: #fff;
+    border: 1.5px solid $border-color;
+    border-radius: 10px;
+    padding: 16px;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    min-height: 160px;
+    box-shadow: inset 0 2px 8px rgba(0, 0, 0, 0.06);
+
+    [data-theme="dark"] & {
+      background: rgba(255, 255, 255, 0.05);
+      border-color: rgba(255, 255, 255, 0.1);
+      box-shadow: inset 0 2px 8px rgba(0, 0, 0, 0.2);
+    }
+  }
+
+  &__sig-preview-img {
+    max-width: 100%;
+    max-height: 200px;
+    object-fit: contain;
+    display: block;
+  }
+
+  &__sig-preview-footer {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: 3px;
+    padding-top: 4px;
+    border-top: 1.5px dashed $border-color;
+    width: 100%;
+
+    [data-theme="dark"] & {
+      border-top-color: rgba(255, 255, 255, 0.1);
+    }
+  }
+
+  &__sig-preview-name {
+    font-size: 0.88rem;
+    font-weight: 700;
+    color: $text-primary;
+    font-family: "Poppins", sans-serif;
+    letter-spacing: 0.02em;
+    text-transform: uppercase;
+    text-align: center;
+
+    [data-theme="dark"] & {
+      color: rgba(255, 255, 255, 0.88);
+    }
+  }
+
+  &__sig-preview-role {
+    font-size: 0.7rem;
+    font-weight: 500;
+    color: $text-muted;
+    font-family: "Poppins", sans-serif;
+    letter-spacing: 0.03em;
+    text-align: center;
+
+    [data-theme="dark"] & {
+      color: rgba(255, 255, 255, 0.38);
     }
   }
 
@@ -886,6 +1102,12 @@
       flex-wrap: wrap;
       gap: 8px;
       padding: 10px 14px !important;
+    }
+
+    &__signatories-row {
+      justify-content: center;
+      gap: 24px;
+      flex-wrap: wrap;
     }
   }
 

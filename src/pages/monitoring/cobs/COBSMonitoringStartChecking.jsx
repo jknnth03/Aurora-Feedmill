@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { Fragment, useState } from "react";
 import Dialog from "@mui/material/Dialog";
 import DialogContent from "@mui/material/DialogContent";
 import DialogActions from "@mui/material/DialogActions";
@@ -13,13 +13,19 @@ import TimelineIcon from "@mui/icons-material/Timeline";
 import { useGetQuestionnaireQuery } from "../../../features/api/cobs/cobsApi";
 import COBSImagePreviewDialog from "../../cobs/COBSImagePreviewDialog";
 import COBSAcknowledgementTimelineDialog from "../../cobs/COBSAcknowledgementTimelineDialog";
-import "../../cobs/COBSSignatureDialog.scss";
+import "../../cobs/COBSStartCheckingDialog.scss";
 
 const SCORE_OPTIONS = [
   { value: 0, label: "N/A" },
   { value: 50, label: "50" },
   { value: 75, label: "75" },
   { value: 100, label: "100" },
+];
+
+const TEMPORAL_AUDIT_OPTIONS = [
+  "Spot/Ongoing",
+  "Pre-operation",
+  "Post-operation",
 ];
 
 const formatDateTime = (raw) => {
@@ -47,6 +53,24 @@ const formatDateDisplay = (iso) => {
   });
 };
 
+const getAttachmentFilename = (url, i) => {
+  if (!url) return `photo-${i + 1}`;
+  return (
+    decodeURIComponent(url.split("/").pop().split("?")[0]) || `photo-${i + 1}`
+  );
+};
+
+const getStepAssignee = (entry, type, index = 0) => {
+  const steps = (entry?.steps ?? []).filter((s) => s.type === type);
+  return steps[index]?.assignees?.[0] ?? null;
+};
+
+const getEvaluateeName = (entry) =>
+  entry?.evaluator ??
+  getStepAssignee(entry, "evaluate")?.name ??
+  entry?.evaluatee ??
+  "";
+
 const buildResponseMap = (responses = []) => {
   const map = {};
   responses.forEach(({ response, images }) => {
@@ -58,9 +82,6 @@ const buildResponseMap = (responses = []) => {
   return map;
 };
 
-// Monitoring/view-only counterpart of COBSStartCheckingDialog — always
-// read-only (no start/continue/draft/submit, no camera capture, no
-// validation). Renders the filled-in questionnaire for a given batch entry.
 const COBSMonitoringStartChecking = ({
   open,
   onClose,
@@ -84,6 +105,55 @@ const COBSMonitoringStartChecking = ({
 
   const questionnaireData = data?.data;
   const responseMap = buildResponseMap(batchEntry?.responses);
+
+  const evaluateAssignee = getStepAssignee(batchEntry, "evaluate");
+  const reviewerAssignee = getStepAssignee(batchEntry, "approve", 0);
+  const noterAssignee = getStepAssignee(batchEntry, "approve", 1);
+  const batchEvaluateeName = getEvaluateeName(batchEntry);
+
+  const preparedName = batchEntry?.user ?? null;
+  const preparedSignature = batchEntry?.user_signatory ?? null;
+  const signatory1 =
+    batchEntry?.signatory_1 ??
+    (evaluateAssignee
+      ? {
+          name: evaluateAssignee.name,
+          evaluate_image: evaluateAssignee.signature_image,
+        }
+      : null);
+
+  const signatory2 =
+    batchEntry?.signatory_2 ??
+    (reviewerAssignee
+      ? {
+          name: reviewerAssignee.name,
+          approve_image: reviewerAssignee.signature_image,
+        }
+      : null);
+  const signatory3 =
+    batchEntry?.signatory_3 ??
+    (noterAssignee
+      ? {
+          name: noterAssignee.name,
+          assess_image: noterAssignee.signature_image,
+        }
+      : null);
+
+  const signatureRecordUrls = (batchEntry?.responses ?? [])
+    .filter((r) => r.response === null || r.response === undefined)
+    .flatMap((r) => r.images || []);
+
+  const acknowledgedImage =
+    signatory1?.evaluate_image ?? signatureRecordUrls[0] ?? null;
+  const acknowledgedName = signatory1?.name ?? (batchEvaluateeName || null);
+  const hasAcknowledged = Boolean(acknowledgedImage);
+
+  const hasSignatories =
+    preparedSignature ||
+    signatory1 ||
+    hasAcknowledged ||
+    signatory2 ||
+    signatory3;
 
   const openPreview = (imgs, idx) =>
     setPreviewState({ open: true, images: imgs, index: idx });
@@ -204,70 +274,81 @@ const COBSMonitoringStartChecking = ({
                         </tr>
                       </thead>
                       <tbody>
-                        {category.items?.map((item) =>
-                          item.sub_items?.map((subItem, subIdx) => {
-                            const viewKey = `${category.name}__${item.name}__${subItem.name}`;
-                            const resp = responseMap[viewKey];
-
-                            return (
-                              <tr key={viewKey} className="cobs-sc__tr">
-                                <td className="cobs-sc__td cobs-sc__td--item">
-                                  {subIdx + 1}. {subItem.name}
+                        {category.items?.map((item, itemIdx) => (
+                          <Fragment
+                            key={`${category.name}__${item.name}__${itemIdx}`}>
+                            {item.name && (
+                              <tr className="cobs-sc__tr cobs-sc__tr--group">
+                                <td
+                                  colSpan={4}
+                                  className="cobs-sc__td cobs-sc__td--group">
+                                  {item.name}
                                 </td>
+                              </tr>
+                            )}
+                            {item.sub_items?.map((subItem, subIdx) => {
+                              const viewKey = `${category.name}__${item.name}__${subItem.name}`;
+                              const resp = responseMap[viewKey];
 
-                                <td className="cobs-sc__td cobs-sc__td--compliance">
-                                  <div className="cobs-sc__radio-box">
-                                    {SCORE_OPTIONS.map(({ value, label }) => (
-                                      <label
-                                        key={value}
-                                        className="cobs-sc__radio-item cobs-sc__radio-item--readonly">
-                                        <input
-                                          type="radio"
-                                          name={`view-${viewKey}`}
-                                          value={value}
-                                          checked={resp?.score === value}
-                                          readOnly
-                                          disabled
-                                          className="cobs-sc__radio-input"
-                                        />
-                                        <span
-                                          className={`cobs-sc__radio-circle cobs-sc__radio-circle--${value}`}
-                                        />
-                                        <span className="cobs-sc__radio-text">
-                                          {label}
-                                        </span>
-                                      </label>
-                                    ))}
-                                  </div>
-                                </td>
+                              return (
+                                <tr
+                                  key={`${viewKey}__${itemIdx}__${subIdx}`}
+                                  className="cobs-sc__tr">
+                                  <td className="cobs-sc__td cobs-sc__td--item">
+                                    {subIdx + 1}. {subItem.name}
+                                  </td>
 
-                                <td className="cobs-sc__td cobs-sc__td--remarks">
-                                  <textarea
-                                    placeholder="—"
-                                    value={resp?.remarks ?? ""}
-                                    readOnly
-                                    rows={2}
-                                    className="cobs-sc__textarea cobs-sc__textarea--readonly"
-                                  />
-                                </td>
+                                  <td className="cobs-sc__td cobs-sc__td--compliance">
+                                    <div className="cobs-sc__radio-box">
+                                      {SCORE_OPTIONS.map(({ value, label }) => (
+                                        <label
+                                          key={value}
+                                          className="cobs-sc__radio-item cobs-sc__radio-item--readonly">
+                                          <input
+                                            type="radio"
+                                            name={`view-${viewKey}__${itemIdx}__${subIdx}`}
+                                            value={value}
+                                            checked={resp?.score === value}
+                                            readOnly
+                                            disabled
+                                            className="cobs-sc__radio-input"
+                                          />
+                                          <span
+                                            className={`cobs-sc__radio-circle cobs-sc__radio-circle--${value}`}
+                                          />
+                                          <span className="cobs-sc__radio-text">
+                                            {label}
+                                          </span>
+                                        </label>
+                                      ))}
+                                    </div>
+                                  </td>
 
-                                <td className="cobs-sc__td cobs-sc__td--attachment">
-                                  {resp?.images?.length > 0 ? (
-                                    <div className="cobs-sc__attach-file-list">
-                                      {resp.images.map((url, i) => {
-                                        const filename =
-                                          decodeURIComponent(
-                                            url.split("/").pop().split("?")[0],
-                                          ) || `photo-${i + 1}`;
-                                        return (
+                                  <td className="cobs-sc__td cobs-sc__td--remarks">
+                                    <textarea
+                                      placeholder="—"
+                                      value={resp?.remarks ?? ""}
+                                      readOnly
+                                      rows={2}
+                                      className="cobs-sc__textarea cobs-sc__textarea--readonly"
+                                    />
+                                  </td>
+
+                                  <td className="cobs-sc__td cobs-sc__td--attachment">
+                                    {resp?.images?.length > 0 ? (
+                                      <div className="cobs-sc__attach-file-list">
+                                        {resp.images.map((url, i) => (
                                           <div
                                             key={i}
                                             className="cobs-sc__attach-file-row">
                                             <Tooltip
-                                              title={filename}
+                                              title={getAttachmentFilename(
+                                                url,
+                                                i,
+                                              )}
                                               placement="top">
                                               <span className="cobs-sc__attach-file-name">
-                                                {filename}
+                                                {getAttachmentFilename(url, i)}
                                               </span>
                                             </Tooltip>
                                             <Tooltip
@@ -285,19 +366,19 @@ const COBSMonitoringStartChecking = ({
                                               </IconButton>
                                             </Tooltip>
                                           </div>
-                                        );
-                                      })}
-                                    </div>
-                                  ) : (
-                                    <span className="cobs-sc__no-attach">
-                                      —
-                                    </span>
-                                  )}
-                                </td>
-                              </tr>
-                            );
-                          }),
-                        )}
+                                        ))}
+                                      </div>
+                                    ) : (
+                                      <span className="cobs-sc__no-attach">
+                                        —
+                                      </span>
+                                    )}
+                                  </td>
+                                </tr>
+                              );
+                            })}
+                          </Fragment>
+                        ))}
                       </tbody>
                     </table>
                   </div>
@@ -342,9 +423,29 @@ const COBSMonitoringStartChecking = ({
                       Temporal Audit
                     </span>
                     <div className="cobs-sc__others-input-box">
-                      <span className="cobs-sc__others-time">
-                        {batchEntry?.temporal_audit ?? "—"}
-                      </span>
+                      <div className="cobs-sc__temporal-options">
+                        {TEMPORAL_AUDIT_OPTIONS.map((opt) => (
+                          <label
+                            key={opt}
+                            className="cobs-sc__temporal-item cobs-sc__temporal-item--readonly">
+                            <input
+                              type="radio"
+                              name="view_temporal_audit"
+                              value={opt}
+                              checked={
+                                (batchEntry?.temporal_audit ?? "") === opt
+                              }
+                              readOnly
+                              disabled
+                              className="cobs-sc__radio-input"
+                            />
+                            <span className="cobs-sc__temporal-circle" />
+                            <span className="cobs-sc__temporal-text">
+                              {opt}
+                            </span>
+                          </label>
+                        ))}
+                      </div>
                     </div>
                   </div>
 
@@ -369,19 +470,128 @@ const COBSMonitoringStartChecking = ({
                       rows={4}
                     />
                   </div>
+
+                  <div className="cobs-sc__others-row">
+                    <div className="cobs-sc__others-field cobs-sc__others-field--grow">
+                      <span className="cobs-sc__others-label">Evaluatee</span>
+                      <input
+                        type="text"
+                        className="cobs-sc__others-input cobs-sc__others-input--readonly"
+                        placeholder="—"
+                        value={batchEvaluateeName}
+                        readOnly
+                      />
+                    </div>
+                  </div>
                 </div>
               </div>
+
+              {hasSignatories && (
+                <div className="cobs-sc__signatories-row">
+                  {preparedSignature && (
+                    <div className="cobs-sc__signatory-item">
+                      <span className="cobs-sc__signatory-label">
+                        Audited by:
+                      </span>
+                      <div className="cobs-sc__signatory-img-box">
+                        <img
+                          src={preparedSignature}
+                          alt="audited-by"
+                          className="cobs-sc__signatory-img"
+                        />
+                      </div>
+                      {preparedName && (
+                        <span className="cobs-sc__signatory-name">
+                          {preparedName}
+                        </span>
+                      )}
+                    </div>
+                  )}
+                  {(signatory1 || hasAcknowledged) && (
+                    <div className="cobs-sc__signatory-item">
+                      <span className="cobs-sc__signatory-label">
+                        Acknowledged by:
+                      </span>
+                      {acknowledgedImage ? (
+                        <div className="cobs-sc__signatory-img-box">
+                          <img
+                            src={acknowledgedImage}
+                            alt="acknowledged-by"
+                            className="cobs-sc__signatory-img"
+                          />
+                        </div>
+                      ) : (
+                        <div className="cobs-sc__signatory-img-box cobs-sc__signatory-img-box--empty" />
+                      )}
+                      {acknowledgedName && (
+                        <span className="cobs-sc__signatory-name">
+                          {acknowledgedName}
+                        </span>
+                      )}
+                    </div>
+                  )}
+                  {signatory2 && (
+                    <div className="cobs-sc__signatory-item">
+                      <span className="cobs-sc__signatory-label">
+                        Reviewed by:
+                      </span>
+                      {signatory2.approve_image ? (
+                        <div className="cobs-sc__signatory-img-box">
+                          <img
+                            src={signatory2.approve_image}
+                            alt="reviewed-by"
+                            className="cobs-sc__signatory-img"
+                          />
+                        </div>
+                      ) : (
+                        <div className="cobs-sc__signatory-img-box cobs-sc__signatory-img-box--empty" />
+                      )}
+                      {signatory2.name && (
+                        <span className="cobs-sc__signatory-name">
+                          {signatory2.name}
+                        </span>
+                      )}
+                    </div>
+                  )}
+                  {signatory3 && (
+                    <div className="cobs-sc__signatory-item">
+                      <span className="cobs-sc__signatory-label">
+                        Noted by:
+                      </span>
+                      {signatory3.assess_image ? (
+                        <div className="cobs-sc__signatory-img-box">
+                          <img
+                            src={signatory3.assess_image}
+                            alt="noted-by"
+                            className="cobs-sc__signatory-img"
+                          />
+                        </div>
+                      ) : (
+                        <div className="cobs-sc__signatory-img-box cobs-sc__signatory-img-box--empty" />
+                      )}
+                      {signatory3.name && (
+                        <span className="cobs-sc__signatory-name">
+                          {signatory3.name}
+                        </span>
+                      )}
+                    </div>
+                  )}
+                </div>
+              )}
             </>
           )}
         </DialogContent>
 
         <DialogActions className="cobs-sc__footer">
-          <Button
-            variant="text"
-            onClick={onClose}
-            className="cobs-sc__btn-close">
-            CLOSE
-          </Button>
+          <div className="cobs-sc__footer-left" />
+          <div className="cobs-sc__footer-right">
+            <Button
+              variant="text"
+              onClick={onClose}
+              className="cobs-sc__btn-close">
+              CLOSE
+            </Button>
+          </div>
         </DialogActions>
       </Dialog>
 

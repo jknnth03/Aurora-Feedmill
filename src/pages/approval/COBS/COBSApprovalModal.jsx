@@ -78,6 +78,9 @@ const getLoggedInUser = () => {
 
 const getStepAssignee = (step) => step?.assignees?.[0] ?? null;
 
+const hasApproved = (assignee) =>
+  String(assignee?.decision ?? "").toLowerCase() === "approved";
+
 const COBSApprovalModal = ({
   open,
   onClose,
@@ -91,7 +94,7 @@ const COBSApprovalModal = ({
     index: 0,
   });
   const [confirmDialogOpen, setConfirmDialogOpen] = useState(false);
-  const [signaturePreviewOpen, setSignaturePreviewOpen] = useState(false);
+  const [signaturePreview, setSignaturePreview] = useState(null);
   const [viewChecklistOpen, setViewChecklistOpen] = useState(false);
   const [isAcknowledging, setIsAcknowledging] = useState(false);
   const [rejectDialogOpen, setRejectDialogOpen] = useState(false);
@@ -128,12 +131,17 @@ const COBSApprovalModal = ({
   const signatureDataUrl = evaluator?.signature_image ?? null;
   const signatoryName = evaluator?.name ?? null;
 
-  const signatory2 = approver1
-    ? { name: approver1.name, approve_image: approver1.signature_image }
-    : null;
-  const signatory3 = approver2
-    ? { name: approver2.name, assess_image: approver2.signature_image }
-    : null;
+  const submitterName = batchEntry.user ?? null;
+  const submitterSignature = batchEntry.user_signatory ?? null;
+
+  const signatory2 =
+    approver1 && hasApproved(approver1)
+      ? { name: approver1.name, approve_image: approver1.signature_image }
+      : null;
+  const signatory3 =
+    approver2 && hasApproved(approver2)
+      ? { name: approver2.name, assess_image: approver2.signature_image }
+      : null;
 
   const allImages = batchEntry.responses
     ? batchEntry.responses
@@ -235,7 +243,9 @@ const COBSApprovalModal = ({
   };
 
   const hasSignature = !!signatureDataUrl;
-  const hasSignatories = signatory2 || signatory3 || hasSignature;
+  const hasSubmitter = !!submitterName || !!submitterSignature;
+  const hasSignatories =
+    signatory2 || signatory3 || hasSignature || hasSubmitter;
 
   const { month: checklistMonth, year: checklistYear } =
     getMonthYearFromEntry(batchEntry);
@@ -424,6 +434,39 @@ const COBSApprovalModal = ({
 
               {hasSignatories && (
                 <div className="cobsam__signatories-row">
+                  {hasSubmitter && (
+                    <div className="cobsam__signatory-item">
+                      <span className="cobsam__signatory-label">
+                        Submitted by:
+                      </span>
+                      {submitterSignature ? (
+                        <Tooltip title="View signature" placement="top">
+                          <div
+                            className="cobsam__signatory-img-box cobsam__signatory-img-box--clickable"
+                            onClick={() =>
+                              setSignaturePreview({
+                                src: submitterSignature,
+                                name: submitterName,
+                                role: "Submitted by",
+                              })
+                            }>
+                            <img
+                              src={submitterSignature}
+                              alt="submitted-by"
+                              className="cobsam__signatory-img"
+                            />
+                          </div>
+                        </Tooltip>
+                      ) : (
+                        <div className="cobsam__signatory-img-box cobsam__signatory-img-box--empty" />
+                      )}
+                      {submitterName && (
+                        <span className="cobsam__signatory-name">
+                          {submitterName}
+                        </span>
+                      )}
+                    </div>
+                  )}
                   {hasSignature && (
                     <div className="cobsam__signatory-item">
                       <span className="cobsam__signatory-label">
@@ -432,7 +475,13 @@ const COBSApprovalModal = ({
                       <Tooltip title="View signature" placement="top">
                         <div
                           className="cobsam__signatory-img-box cobsam__signatory-img-box--clickable"
-                          onClick={() => setSignaturePreviewOpen(true)}>
+                          onClick={() =>
+                            setSignaturePreview({
+                              src: signatureDataUrl,
+                              name: signatoryName,
+                              role: "Acknowledged by",
+                            })
+                          }>
                           <img
                             src={signatureDataUrl}
                             alt="acknowledged-by"
@@ -582,8 +631,8 @@ const COBSApprovalModal = ({
       />
 
       <Dialog
-        open={signaturePreviewOpen}
-        onClose={() => setSignaturePreviewOpen(false)}
+        open={Boolean(signaturePreview)}
+        onClose={() => setSignaturePreview(null)}
         maxWidth="xs"
         fullWidth
         PaperProps={{ className: "cobsam__sig-preview-paper" }}>
@@ -595,24 +644,28 @@ const COBSApprovalModal = ({
           <IconButton
             size="small"
             className="cobsam__sig-preview-close"
-            onClick={() => setSignaturePreviewOpen(false)}>
+            onClick={() => setSignaturePreview(null)}>
             <CloseIcon fontSize="small" />
           </IconButton>
         </div>
         <div className="cobsam__sig-preview-body">
           <div className="cobsam__sig-preview-frame">
-            {signatureDataUrl && (
+            {signaturePreview?.src && (
               <img
-                src={signatureDataUrl}
+                src={signaturePreview.src}
                 alt="signature-preview"
                 className="cobsam__sig-preview-img"
               />
             )}
           </div>
-          {signatoryName && (
+          {signaturePreview?.name && (
             <div className="cobsam__sig-preview-footer">
-              <span className="cobsam__sig-preview-name">{signatoryName}</span>
-              <span className="cobsam__sig-preview-role">Acknowledged by</span>
+              <span className="cobsam__sig-preview-name">
+                {signaturePreview.name}
+              </span>
+              <span className="cobsam__sig-preview-role">
+                {signaturePreview.role}
+              </span>
             </div>
           )}
         </div>

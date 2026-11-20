@@ -22,7 +22,11 @@ import COBSMonitoringStartChecking from "./COBSMonitoringStartChecking";
 import COBSShowReportDialog from "../../cobs/COBSShowReportDialog";
 import COBSAcknowledgementTimelineDialog from "../../cobs/COBSAcknowledgementTimelineDialog";
 import "../../cobs/COBSModal.scss";
-import { getMonthWeekLabels } from "../../cobs/cobsWeekUtils";
+import {
+  getMonthWeekLabels,
+  getWeekStatus,
+  getLatestEntry,
+} from "../../cobs/cobsWeekUtils";
 
 const MONTHS = [
   "January",
@@ -46,37 +50,17 @@ const STATUS_CHIP_MAP = {
   pending: "chip-pending",
   "on progress": "chip-draft",
   "saved as draft": "chip-draft",
+  rejected: "chip-rejected",
 };
 
-const getWeekStatus = (entries) => {
-  if (!Array.isArray(entries) || entries.length === 0) return "Pending";
-  const latest = entries.reduce((a, b) => (b.batch_no > a.batch_no ? b : a));
-  const raw = latest.status?.toLowerCase() ?? "";
-
-  if (raw === "on going") return "On Going";
-
-  if (latest.is_completed === 1 || latest.is_completed === true) {
-    if (!latest.is_evaluated) return "For Signature";
-    if (!latest.is_approved) return "For Acknowledgement";
-    if (!latest.is_assessed) return "For Acknowledgement";
-    return "Done";
-  }
-
-  if (latest.is_completed === 0 || latest.is_completed === false)
-    return "Saved as Draft";
-
-  return "Pending";
-};
-
-const getLatestEntry = (entries) => {
-  if (!Array.isArray(entries) || entries.length === 0) return null;
-  return entries.reduce((a, b) => (b.batch_no > a.batch_no ? b : a));
+const isDraftEntry = (entry) => {
+  if (!entry) return false;
+  return entry.is_completed === 0 || entry.is_completed === false;
 };
 
 const isSkippedEntry = (entry) => {
   if (!entry) return false;
-  const isDraft = entry.is_completed === 0 || entry.is_completed === false;
-  if (isDraft) return false;
+  if (isDraftEntry(entry)) return false;
   const hasNoBreakdown =
     !Array.isArray(entry.score_breakdown) || entry.score_breakdown.length === 0;
   return hasNoBreakdown && entry.score == null;
@@ -87,16 +71,18 @@ const isSkippedWeek = (entries) => {
   return isSkippedEntry(getLatestEntry(entries));
 };
 
-const getDisplayStatus = (entries) => {
-  if (isSkippedWeek(entries)) return "Skipped";
-  return getWeekStatus(entries);
+const getRejection = (entries, returnedMap, unitDataId) => {
+  if (!Array.isArray(entries) || entries.length === 0) return null;
+  const latest = getLatestEntry(entries);
+  if (!latest) return null;
+  const key = `${latest.unit_id ?? unitDataId}-${latest.batch_no}`;
+  return returnedMap?.[key] ?? null;
 };
 
-const getSkipRemarks = (entries) => {
-  if (!isSkippedWeek(entries)) return null;
-  const remarks = getLatestEntry(entries)?.remarks;
-  if (!remarks || !String(remarks).trim()) return null;
-  return remarks;
+const getDisplayStatus = (entries, rejection) => {
+  if (rejection) return rejection.status ?? "Rejected";
+  if (isSkippedWeek(entries)) return "Skipped";
+  return getWeekStatus(entries);
 };
 
 const hasAcknowledgeableTimeline = (entries) => {
@@ -165,11 +151,22 @@ const getDoneOn = (entries) => {
   });
 };
 
-const StatusChip = ({ status, remarks }) => {
+const getRemarks = (entries) => {
+  if (!Array.isArray(entries) || entries.length === 0) return "—";
+  const skipped = isSkippedWeek(entries);
+  const statusLower = getWeekStatus(entries)?.toLowerCase();
+  if (statusLower !== "merged" && !skipped) return "—";
+  const latest = getLatestEntry(entries);
+  const remarks = latest?.remarks ?? null;
+  if (!remarks || !String(remarks).trim()) return "—";
+  return remarks;
+};
+
+const StatusChip = ({ status }) => {
   useChipColors();
 
   if (status?.toLowerCase() === "skipped") {
-    const chip = (
+    return (
       <span
         className="cobs-cm__chip"
         style={{
@@ -179,11 +176,18 @@ const StatusChip = ({ status, remarks }) => {
         {status}
       </span>
     );
-    if (!remarks) return chip;
+  }
+
+  if (status?.toLowerCase() === "merged") {
     return (
-      <Tooltip title={remarks} placement="top">
-        {chip}
-      </Tooltip>
+      <span
+        className="cobs-cm__chip"
+        style={{
+          background: "#dbeafe",
+          color: "#1d4ed8",
+        }}>
+        {status}
+      </span>
     );
   }
 
@@ -214,10 +218,29 @@ const StatusChip = ({ status, remarks }) => {
   );
 };
 
-// View-only actions cell: Show Report (only once there's a scored/done
-// submission) and Show Checklist (view responses, available as soon as
-// there's at least one saved entry — including drafts). No Start/Continue
-// Checking, no Merge — this is monitoring, not data entry.
+const SkipRemarksCell = ({ entries }) => {
+  const text = getRemarks(entries);
+
+  if (text === "—") return <span className="cobs-cm__dash">—</span>;
+  return (
+    <Tooltip title={text} placement="top">
+      <span className="cobs-cm__remarks-text">{text}</span>
+    </Tooltip>
+  );
+};
+
+const RejectionRemarksCell = ({ rejection }) => {
+  const reason = rejection?.rejection?.reason;
+  const text = reason && String(reason).trim() ? reason : "—";
+
+  if (text === "—") return <span className="cobs-cm__dash">—</span>;
+  return (
+    <Tooltip title={text} placement="top">
+      <span className="cobs-cm__remarks-text">{text}</span>
+    </Tooltip>
+  );
+};
+
 const RowActionMenu = ({
   week,
   unitName,
@@ -234,12 +257,13 @@ const RowActionMenu = ({
 
   const hasEntries = Array.isArray(entries) && entries.length > 0;
   const isSkipped = isSkippedWeek(entries);
+  const isMerged = statusLower === "merged";
   const canShowReport =
     statusLower === "for acknowledgement" ||
     statusLower === "for signature" ||
     statusLower === "done";
   const canShowChecklist =
-    hasEntries && statusLower !== "pending" && !isSkipped;
+    hasEntries && statusLower !== "pending" && !isSkipped && !isMerged;
 
   if (!canShowChecklist) return <span className="cobs-cm__dash">—</span>;
 
@@ -266,7 +290,6 @@ const RowActionMenu = ({
       batchEntry: latest,
     });
 
-  // Only one action available (e.g. drafts/on going) — skip the dropdown.
   if (!canShowReport) {
     return (
       <Tooltip title="Show Checklist" placement="top">
@@ -301,7 +324,7 @@ const RowActionMenu = ({
         onClose={close}
         anchorOrigin={{ vertical: "bottom", horizontal: "right" }}
         transformOrigin={{ vertical: "top", horizontal: "right" }}
-        PaperProps={{ className: "cobs-cm__menu-paper" }}>
+        slotProps={{ paper: { className: "cobs-cm__menu-paper" } }}>
         <MenuItem
           className="cobs-cm__menu-item"
           onClick={() => {
@@ -333,6 +356,7 @@ const COBSMonitoringModal = ({
   year,
   onClose,
   isFetching,
+  returnedMap = {},
 }) => {
   const [showReportData, setShowReportData] = useState(null);
   const [showChecklistData, setShowChecklistData] = useState(null);
@@ -340,15 +364,22 @@ const COBSMonitoringModal = ({
 
   const monthLabel = MONTHS[(month ?? 1) - 1];
 
-  // Weeks are computed from the real calendar for this month/year — a
-  // 31-day month like July will produce 5 weeks (the 5th being a short
-  // 29-31 stub), while a 28-day February only produces 4.
   const weekLabels = getMonthWeekLabels(month, year);
 
   const weekMap = unitData?.weeks ?? {};
   const checklists = unitData?.checklists ?? [];
   const unitDataId = unitData?.unit_id ?? null;
   const checklistId = checklists[0]?.id ?? null;
+
+  const allBatches = Object.values(weekMap).flat();
+
+  const getLiveEntry = (data) => {
+    const snapshot = data?.batchEntry ?? null;
+    if (!snapshot) return null;
+    return (
+      allBatches.find((b) => b?.batch_no === snapshot.batch_no) ?? snapshot
+    );
+  };
 
   const rows = weekLabels.map((label) => ({
     week: label,
@@ -360,11 +391,10 @@ const COBSMonitoringModal = ({
       <Dialog
         open={open}
         onClose={onClose}
-        maxWidth="md"
-        fullWidth
+        maxWidth={false}
         className="cobs-cm"
-        PaperProps={{
-          className: "cobs-cm__paper",
+        slotProps={{
+          paper: { className: "cobs-cm__paper" },
         }}>
         <DialogTitle className="cobs-cm__title">
           Checklist for the Month of {monthLabel} {year}
@@ -382,6 +412,12 @@ const COBSMonitoringModal = ({
                 <th className="cobs-cm__th cobs-cm__th--doneon">Done On</th>
                 <th className="cobs-cm__th cobs-cm__th--timeline">Timeline</th>
                 <th className="cobs-cm__th cobs-cm__th--status">Status</th>
+                <th className="cobs-cm__th cobs-cm__th--remarks cobs-cm__th--skip-remarks">
+                  Skip Remarks
+                </th>
+                <th className="cobs-cm__th cobs-cm__th--remarks cobs-cm__th--rejection-remarks">
+                  Rejection Remarks
+                </th>
                 <th className="cobs-cm__th cobs-cm__th--actions">Actions</th>
               </tr>
             </thead>
@@ -389,51 +425,63 @@ const COBSMonitoringModal = ({
               {isFetching
                 ? weekLabels.map((lbl) => (
                     <tr key={lbl} className="cobs-cm__tr">
-                      {Array.from({ length: 7 }).map((_, i) => (
+                      {Array.from({ length: 9 }).map((_, i) => (
                         <td key={i} className="cobs-cm__td">
                           <Skeleton variant="text" width="70%" height={20} />
                         </td>
                       ))}
                     </tr>
                   ))
-                : rows.map(({ week, entries }) => (
-                    <tr key={week} className="cobs-cm__tr">
-                      <td className="cobs-cm__td cobs-cm__td--unit">
-                        {unitName}
-                      </td>
-                      <td className="cobs-cm__td">{week}</td>
-                      <td className="cobs-cm__td cobs-cm__td--score">
-                        {getTotalScore(entries)}
-                      </td>
-                      <td className="cobs-cm__td cobs-cm__td--doneon">
-                        {getDoneOn(entries)}
-                      </td>
-                      <td className="cobs-cm__td cobs-cm__td--timeline">
-                        <TimelineCell
-                          entries={entries}
-                          week={week}
-                          onOpenTimeline={setTimelineData}
-                        />
-                      </td>
-                      <td className="cobs-cm__td">
-                        <StatusChip
-                          status={getDisplayStatus(entries)}
-                          remarks={getSkipRemarks(entries)}
-                        />
-                      </td>
-                      <td className="cobs-cm__td cobs-cm__td--actions">
-                        <RowActionMenu
-                          week={week}
-                          unitName={unitName}
-                          entries={entries}
-                          checklistId={checklistId}
-                          unitDataId={unitDataId}
-                          onShowReport={setShowReportData}
-                          onShowChecklist={setShowChecklistData}
-                        />
-                      </td>
-                    </tr>
-                  ))}
+                : rows.map(({ week, entries }) => {
+                    const rejection = getRejection(
+                      entries,
+                      returnedMap,
+                      unitDataId,
+                    );
+                    return (
+                      <tr key={week} className="cobs-cm__tr">
+                        <td className="cobs-cm__td cobs-cm__td--unit">
+                          {unitName}
+                        </td>
+                        <td className="cobs-cm__td">{week}</td>
+                        <td className="cobs-cm__td cobs-cm__td--score">
+                          {getTotalScore(entries)}
+                        </td>
+                        <td className="cobs-cm__td cobs-cm__td--doneon">
+                          {getDoneOn(entries)}
+                        </td>
+                        <td className="cobs-cm__td cobs-cm__td--timeline">
+                          <TimelineCell
+                            entries={entries}
+                            week={week}
+                            onOpenTimeline={setTimelineData}
+                          />
+                        </td>
+                        <td className="cobs-cm__td">
+                          <StatusChip
+                            status={getDisplayStatus(entries, rejection)}
+                          />
+                        </td>
+                        <td className="cobs-cm__td cobs-cm__td--remarks cobs-cm__td--skip-remarks">
+                          <SkipRemarksCell entries={entries} />
+                        </td>
+                        <td className="cobs-cm__td cobs-cm__td--remarks cobs-cm__td--rejection-remarks">
+                          <RejectionRemarksCell rejection={rejection} />
+                        </td>
+                        <td className="cobs-cm__td cobs-cm__td--actions">
+                          <RowActionMenu
+                            week={week}
+                            unitName={unitName}
+                            entries={entries}
+                            checklistId={checklistId}
+                            unitDataId={unitDataId}
+                            onShowReport={setShowReportData}
+                            onShowChecklist={setShowChecklistData}
+                          />
+                        </td>
+                      </tr>
+                    );
+                  })}
             </tbody>
           </table>
         </DialogContent>
@@ -456,13 +504,13 @@ const COBSMonitoringModal = ({
         checklistId={showChecklistData?.checklistId}
         month={month}
         year={year}
-        batchEntry={showChecklistData?.batchEntry}
+        batchEntry={getLiveEntry(showChecklistData)}
       />
 
       <COBSShowReportDialog
         open={Boolean(showReportData)}
         onClose={() => setShowReportData(null)}
-        reportData={showReportData?.batchEntry}
+        reportData={getLiveEntry(showReportData)}
         unitName={showReportData?.unitName}
         week={showReportData?.week}
         month={month}
@@ -472,7 +520,7 @@ const COBSMonitoringModal = ({
       <COBSAcknowledgementTimelineDialog
         open={Boolean(timelineData)}
         onClose={() => setTimelineData(null)}
-        batchEntry={timelineData?.batchEntry}
+        batchEntry={getLiveEntry(timelineData)}
         week={timelineData?.week}
       />
     </>

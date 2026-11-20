@@ -164,20 +164,30 @@ const buildResponseMap = (responses = []) => {
   return map;
 };
 
+const normalizeExistingImages = (images = [], imageIds = []) =>
+  (images ?? []).map((img, i) =>
+    typeof img === "string"
+      ? { id: imageIds?.[i] ?? null, url: img }
+      : {
+          id: img?.id ?? img?.image_id ?? null,
+          url: img?.url ?? img?.path ?? img?.image_url ?? "",
+        },
+  );
+
 const buildDraftAnswers = (questionnaireData, responses = []) => {
   const answers = {};
   const remarks = {};
   const existingImages = {};
 
   const responseByKey = {};
-  responses.forEach(({ response, images }) => {
+  responses.forEach(({ response, images, image_items, image_ids }) => {
     if (!response) return;
     const subKey = response.sub_item ?? response.sub_name ?? "";
     const key = `${response.checklist}__${response.item}__${subKey}`;
     responseByKey[key] = {
       score: response.score,
       remarks: response.remarks ?? "",
-      images: images ?? [],
+      images: normalizeExistingImages(image_items ?? images, image_ids),
     };
   });
 
@@ -241,6 +251,7 @@ const validateForm = async (isCompleted, formState) => {
     othersRemarks,
     evaluatee,
     evaluateeSignature,
+    requireEvaluateeSignature,
     questionnaireData,
   } = formState;
 
@@ -270,7 +281,7 @@ const validateForm = async (isCompleted, formState) => {
       errors.temporal_audit = "Please select a temporal audit type.";
     if (!goodPoints?.trim()) errors.good_points = "Good points is required.";
     if (!evaluatee?.trim()) errors.evaluatee = "Evaluatee is required.";
-    if (!evaluateeSignature)
+    if (requireEvaluateeSignature && !evaluateeSignature)
       errors.evaluatee_signature = "Evaluatee signature is required.";
   } else {
     if (!startAt) errors.start_at = "Date is required.";
@@ -297,6 +308,8 @@ const COBSStartCheckingDialog = ({
 
   continueMode = false,
   updateMode = false,
+  editMode = false,
+  rejection = null,
   batchEntry = null,
 }) => {
   const [answers, setAnswers] = useState({});
@@ -318,6 +331,7 @@ const COBSStartCheckingDialog = ({
   const [confirmOpen, setConfirmOpen] = useState(false);
   const [timelineOpen, setTimelineOpen] = useState(false);
   const [signatureOpen, setSignatureOpen] = useState(false);
+  const [signaturePreview, setSignaturePreview] = useState(null);
   const [localSignatureUrl, setLocalSignatureUrl] = useState(null);
   const [localSignatoryName, setLocalSignatoryName] = useState(null);
   const [previewState, setPreviewState] = useState({
@@ -335,6 +349,9 @@ const COBSStartCheckingDialog = ({
   const dispatch = useDispatch();
 
   const isReadOnlyFields = viewMode || updateMode;
+  const isEvaluateeLocked = isReadOnlyFields || editMode;
+
+  const isContinueLike = continueMode || editMode;
 
   const { data, isFetching } = useGetQuestionnaireQuery(checklistId, {
     skip: !open,
@@ -360,6 +377,13 @@ const COBSStartCheckingDialog = ({
   const reviewerAssignee = getStepAssignee(batchEntry, "approve", 0);
   const noterAssignee = getStepAssignee(batchEntry, "approve", 1);
   const batchEvaluateeName = getEvaluateeName(batchEntry);
+
+  const existingEvaluateeSignature =
+    batchEntry?.evaluator_signature ??
+    evaluateAssignee?.signature_image ??
+    null;
+  const showSignatureDisplayOnly =
+    editMode && Boolean(existingEvaluateeSignature);
 
   const preparedName = batchEntry?.user ?? null;
   const preparedSignature = batchEntry?.user_signatory ?? null;
@@ -409,6 +433,10 @@ const COBSStartCheckingDialog = ({
     signatory2 ||
     signatory3;
 
+  const signaturePreviewName = (
+    showSignatureDisplayOnly ? batchEvaluateeName : evaluatee
+  )?.trim();
+
   const getBusyLabel = (idleLabel, busyLabel) => {
     return isLoading || isSubmitting ? busyLabel : idleLabel;
   };
@@ -418,6 +446,7 @@ const COBSStartCheckingDialog = ({
       setLocalSignatureUrl(null);
       setLocalSignatoryName(null);
       setSignatureOpen(false);
+      setSignaturePreview(null);
     }
   }, [open]);
 
@@ -434,7 +463,7 @@ const COBSStartCheckingDialog = ({
     setEndTime(getNow());
     intervalRef.current = setInterval(() => setEndTime(getNow()), 1000);
 
-    if (continueMode && batchEntry) {
+    if (isContinueLike && batchEntry) {
       const rawDate = batchEntry.start_at
         ? batchEntry.start_at.split(" ")[0]
         : "";
@@ -457,7 +486,7 @@ const COBSStartCheckingDialog = ({
     setErrors({});
     setSubmitAttempted(false);
     return () => clearInterval(intervalRef.current);
-  }, [open, viewMode, updateMode, continueMode, batchEntry]);
+  }, [open, viewMode, updateMode, continueMode, editMode, batchEntry]);
 
   useEffect(() => {
     if (!open) return;
@@ -470,7 +499,7 @@ const COBSStartCheckingDialog = ({
 
     if (viewMode) return;
 
-    if (continueMode && batchEntry && questionnaireData) {
+    if (isContinueLike && batchEntry && questionnaireData) {
       const {
         answers: draftAnswers,
         remarks: draftRemarks,
@@ -482,14 +511,22 @@ const COBSStartCheckingDialog = ({
       setExistingImages(draftImages);
       setImages({});
       setQuicksetSelections({});
-    } else if (!continueMode) {
+    } else if (!isContinueLike) {
       setAnswers({});
       setRemarks({});
       setImages({});
       setExistingImages({});
       setQuicksetSelections({});
     }
-  }, [open, continueMode, batchEntry, questionnaireData, viewMode, updateMode]);
+  }, [
+    open,
+    continueMode,
+    editMode,
+    batchEntry,
+    questionnaireData,
+    viewMode,
+    updateMode,
+  ]);
 
   useEffect(() => {
     if (submitAttempted && firstErrorRef.current) {
@@ -596,7 +633,9 @@ const COBSStartCheckingDialog = ({
     formData.append("temporal_audit", temporalAudit);
     formData.append("remarks", othersRemarks);
     formData.append("is_completed", isCompleted ? "1" : "0");
-    formData.append("evaluator_name", evaluatee.trim());
+    if (!editMode) {
+      formData.append("evaluator_name", evaluatee.trim());
+    }
     if (evaluateeSignature) {
       const signatureBlob = await dataUrlToBlob(evaluateeSignature);
       formData.append("evaluator_signature", signatureBlob, "signature.png");
@@ -618,6 +657,17 @@ const COBSStartCheckingDialog = ({
               remarks: remarks[key] ?? "",
             }),
           );
+
+          if (editMode) {
+            (existingImages[key] ?? []).forEach((img, keepIdx) => {
+              if (img?.id !== null && img?.id !== undefined) {
+                formData.append(
+                  `keep_image[${rowIndex}][${keepIdx}]`,
+                  String(img.id),
+                );
+              }
+            });
+          }
 
           const files = images[key] ?? [];
           for (let fileIdx = 0; fileIdx < files.length; fileIdx++) {
@@ -643,12 +693,26 @@ const COBSStartCheckingDialog = ({
   };
 
   const performSubmit = async (isCompleted) => {
+    if (editMode) {
+      const hasMissingImageId = Object.values(existingImages)
+        .flat()
+        .some((img) => img?.id === null || img?.id === undefined);
+      if (hasMissingImageId) {
+        setConfirmOpen(false);
+        setErrors({
+          _submit:
+            "Unable to find the ID of one or more existing photos. Please contact the developer.",
+        });
+        return;
+      }
+    }
+
     setIsSubmitting(true);
     setErrors({});
     try {
       const existingBatchNo =
         savedBatchNoRef.current ??
-        (continueMode ? (batchEntry?.batch_no ?? null) : null);
+        (isContinueLike ? (batchEntry?.batch_no ?? null) : null);
 
       const formData = await buildStoreFormData(isCompleted, existingBatchNo);
       const saved = await storeCobBatch(formData).unwrap();
@@ -690,6 +754,7 @@ const COBSStartCheckingDialog = ({
         othersRemarks,
         evaluatee,
         evaluateeSignature,
+        requireEvaluateeSignature: !showSignatureDisplayOnly,
         questionnaireData,
       },
     );
@@ -833,6 +898,7 @@ const COBSStartCheckingDialog = ({
   const getDialogTitle = () => {
     if (updateMode) return "Add Photos";
     if (viewMode) return "View Checklist";
+    if (editMode) return "Edit Checklist";
     if (continueMode) return "Continue Checking";
     return "Start Checking";
   };
@@ -893,16 +959,17 @@ const COBSStartCheckingDialog = ({
             {unitName} — {week} ({month}/{year})
           </span>
           <div className="cobs-sc__header-actions">
-            {(viewMode || continueMode || updateMode) && batchEntry && (
-              <Tooltip title="View acknowledge timeline" placement="top">
-                <IconButton
-                  size="small"
-                  className="cobs-sc__history"
-                  onClick={() => setTimelineOpen(true)}>
-                  <TimelineIcon fontSize="small" />
-                </IconButton>
-              </Tooltip>
-            )}
+            {(viewMode || continueMode || editMode || updateMode) &&
+              batchEntry && (
+                <Tooltip title="View acknowledge timeline" placement="top">
+                  <IconButton
+                    size="small"
+                    className="cobs-sc__history"
+                    onClick={() => setTimelineOpen(true)}>
+                    <TimelineIcon fontSize="small" />
+                  </IconButton>
+                </Tooltip>
+              )}
             <IconButton
               size="small"
               className="cobs-sc__close"
@@ -966,6 +1033,29 @@ const COBSStartCheckingDialog = ({
               <span className="cobs-sc__info-label">Progress</span>
               <span className="cobs-sc__info-value cobs-sc__info-value--accent">
                 {batchEntry.progress ?? "—"}
+              </span>
+            </div>
+          </div>
+        )}
+
+        {editMode && batchEntry && !isFetching && (
+          <div className="cobs-sc__info-strip cobs-sc__info-strip--draft">
+            <div className="cobs-sc__info-item">
+              <span className="cobs-sc__info-label">Rejected by</span>
+              <span className="cobs-sc__info-value">
+                {rejection?.rejection?.by ?? "—"}
+              </span>
+            </div>
+            <div className="cobs-sc__info-item">
+              <span className="cobs-sc__info-label">Step</span>
+              <span className="cobs-sc__info-value">
+                {rejection?.rejection?.step ?? "—"}
+              </span>
+            </div>
+            <div className="cobs-sc__info-item">
+              <span className="cobs-sc__info-label">Reason</span>
+              <span className="cobs-sc__info-value cobs-sc__info-value--accent">
+                {rejection?.rejection?.reason ?? "—"}
               </span>
             </div>
           </div>
@@ -1093,8 +1183,10 @@ const COBSStartCheckingDialog = ({
                               const fileList = !viewMode
                                 ? (images[editKey] ?? [])
                                 : [];
-                              const existingFileList = continueMode
-                                ? (existingImages[editKey] ?? [])
+                              const existingFileList = isContinueLike
+                                ? (existingImages[editKey] ?? []).map(
+                                    (img) => img.url,
+                                  )
                                 : [];
                               const existingUpdateImages = updateMode
                                 ? (resp?.images ?? [])
@@ -1654,15 +1746,15 @@ const COBSStartCheckingDialog = ({
                       <input
                         type="text"
                         ref={errors.evaluatee ? getFirstErrorRef(true) : null}
-                        className={`cobs-sc__others-input${isReadOnlyFields ? " cobs-sc__others-input--readonly" : ""}${errors.evaluatee ? " cobs-sc__others-input--error" : ""}`}
+                        className={`cobs-sc__others-input${isEvaluateeLocked ? " cobs-sc__others-input--readonly" : ""}${errors.evaluatee ? " cobs-sc__others-input--error" : ""}`}
                         placeholder={
-                          isReadOnlyFields ? "—" : "Enter evaluatee name"
+                          isEvaluateeLocked ? "—" : "Enter evaluatee name"
                         }
                         value={
                           isReadOnlyFields ? batchEvaluateeName : evaluatee
                         }
                         onChange={
-                          isReadOnlyFields
+                          isEvaluateeLocked
                             ? undefined
                             : (e) => {
                                 setEvaluatee(e.target.value);
@@ -1670,7 +1762,7 @@ const COBSStartCheckingDialog = ({
                                   clearFieldError("evaluatee");
                               }
                         }
-                        readOnly={isReadOnlyFields}
+                        readOnly={isEvaluateeLocked}
                         disabled={isSubmitting}
                       />
                       {errors.evaluatee && (
@@ -1684,47 +1776,86 @@ const COBSStartCheckingDialog = ({
                     {!isReadOnlyFields && (
                       <div className="cobs-sc__others-field cobs-sc__others-field--auto">
                         <span className="cobs-sc__others-label">
-                          Evaluatee Signature <RequiredStar />
+                          Evaluatee Signature{" "}
+                          {!showSignatureDisplayOnly && <RequiredStar />}
                         </span>
-                        <div
-                          ref={
-                            errors.evaluatee_signature
-                              ? getFirstErrorRef(true)
-                              : null
-                          }
-                          className="cobs-sc__signature-actions">
-                          {evaluateeSignature && (
+                        {showSignatureDisplayOnly ? (
+                          <div className="cobs-sc__signature-actions">
                             <img
-                              src={evaluateeSignature}
+                              src={existingEvaluateeSignature}
                               alt="evaluatee-signature"
                               className="cobs-sc__signature-thumb"
                             />
-                          )}
-                          <Button
-                            variant="outlined"
-                            startIcon={<DrawIcon sx={{ fontSize: 16 }} />}
-                            onClick={() => setSignatureOpen(true)}
-                            disabled={isSubmitting}
-                            className={`cobs-sc__btn-draft cobs-sc__btn-signature${errors.evaluatee_signature ? " cobs-sc__btn-signature--error" : ""}`}>
-                            {evaluateeSignature
-                              ? "Change Signature"
-                              : "Add Signature"}
-                          </Button>
-                          {evaluateeSignature && (
-                            <Button
-                              variant="text"
-                              onClick={() => setEvaluateeSignature("")}
-                              disabled={isSubmitting}
-                              className="cobs-sc__btn-close cobs-sc__btn-signature">
-                              Remove
-                            </Button>
-                          )}
-                        </div>
-                        {errors.evaluatee_signature && (
-                          <span className="cobs-sc__inline-error">
-                            <ErrorOutlineIcon sx={{ fontSize: 11 }} />
-                            {errors.evaluatee_signature}
-                          </span>
+                            <Tooltip title="View signature" placement="top">
+                              <IconButton
+                                size="small"
+                                className="cobs-sc__attach-eye"
+                                onClick={() =>
+                                  setSignaturePreview(
+                                    existingEvaluateeSignature,
+                                  )
+                                }>
+                                <VisibilityIcon sx={{ fontSize: 16 }} />
+                              </IconButton>
+                            </Tooltip>
+                          </div>
+                        ) : (
+                          <>
+                            <div
+                              ref={
+                                errors.evaluatee_signature
+                                  ? getFirstErrorRef(true)
+                                  : null
+                              }
+                              className="cobs-sc__signature-actions">
+                              {evaluateeSignature && (
+                                <>
+                                  <img
+                                    src={evaluateeSignature}
+                                    alt="evaluatee-signature"
+                                    className="cobs-sc__signature-thumb"
+                                  />
+                                  <Tooltip
+                                    title="View signature"
+                                    placement="top">
+                                    <IconButton
+                                      size="small"
+                                      className="cobs-sc__attach-eye"
+                                      onClick={() =>
+                                        setSignaturePreview(evaluateeSignature)
+                                      }>
+                                      <VisibilityIcon sx={{ fontSize: 16 }} />
+                                    </IconButton>
+                                  </Tooltip>
+                                </>
+                              )}
+                              <Button
+                                variant="outlined"
+                                startIcon={<DrawIcon sx={{ fontSize: 16 }} />}
+                                onClick={() => setSignatureOpen(true)}
+                                disabled={isSubmitting}
+                                className={`cobs-sc__btn-draft cobs-sc__btn-signature${errors.evaluatee_signature ? " cobs-sc__btn-signature--error" : ""}`}>
+                                {evaluateeSignature
+                                  ? "Change Signature"
+                                  : "Add Signature"}
+                              </Button>
+                              {evaluateeSignature && (
+                                <Button
+                                  variant="text"
+                                  onClick={() => setEvaluateeSignature("")}
+                                  disabled={isSubmitting}
+                                  className="cobs-sc__btn-close cobs-sc__btn-signature">
+                                  Remove
+                                </Button>
+                              )}
+                            </div>
+                            {errors.evaluatee_signature && (
+                              <span className="cobs-sc__inline-error">
+                                <ErrorOutlineIcon sx={{ fontSize: 11 }} />
+                                {errors.evaluatee_signature}
+                              </span>
+                            )}
+                          </>
                         )}
                       </div>
                     )}
@@ -1897,13 +2028,15 @@ const COBSStartCheckingDialog = ({
                   className="cobs-sc__btn-close">
                   CLOSE
                 </Button>
-                <Button
-                  variant="outlined"
-                  onClick={() => handleSubmit(0)}
-                  disabled={isLoading || isSubmitting}
-                  className="cobs-sc__btn-draft">
-                  {getBusyLabel("SAVE AS DRAFT", "Saving...")}
-                </Button>
+                {!editMode && (
+                  <Button
+                    variant="outlined"
+                    onClick={() => handleSubmit(0)}
+                    disabled={isLoading || isSubmitting}
+                    className="cobs-sc__btn-draft">
+                    {getBusyLabel("SAVE AS DRAFT", "Saving...")}
+                  </Button>
+                )}
                 <Button
                   variant="contained"
                   onClick={() => handleSubmit(1)}
@@ -1930,6 +2063,45 @@ const COBSStartCheckingDialog = ({
         onSubmit={handleSignatureSubmit}
         isSubmitting={isSigning}
       />
+
+      <Dialog
+        open={Boolean(signaturePreview)}
+        onClose={() => setSignaturePreview(null)}
+        maxWidth="xs"
+        fullWidth
+        PaperProps={{ className: "cobs-sc__sig-preview-paper" }}>
+        <div className="cobs-sc__sig-preview-header">
+          <div className="cobs-sc__sig-preview-header-left">
+            <DrawIcon className="cobs-sc__sig-preview-header-icon" />
+            <span className="cobs-sc__sig-preview-title">Signature</span>
+          </div>
+          <IconButton
+            size="small"
+            className="cobs-sc__sig-preview-close"
+            onClick={() => setSignaturePreview(null)}>
+            <CloseIcon fontSize="small" />
+          </IconButton>
+        </div>
+        <div className="cobs-sc__sig-preview-body">
+          <div className="cobs-sc__sig-preview-frame">
+            {signaturePreview && (
+              <img
+                src={signaturePreview}
+                alt="signature-preview"
+                className="cobs-sc__sig-preview-img"
+              />
+            )}
+          </div>
+          {signaturePreviewName && (
+            <div className="cobs-sc__sig-preview-footer">
+              <span className="cobs-sc__sig-preview-name">
+                {signaturePreviewName}
+              </span>
+              <span className="cobs-sc__sig-preview-role">Evaluatee</span>
+            </div>
+          )}
+        </div>
+      </Dialog>
 
       <COBSAcknowledgementTimelineDialog
         open={timelineOpen}

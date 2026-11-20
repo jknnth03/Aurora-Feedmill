@@ -468,11 +468,91 @@
     }
   }
 
+  // Signatories (Submitted by / Acknowledged by / Noted by / Reviewed by)
+  &__signatories-row {
+    display: flex;
+    justify-content: flex-end;
+    align-items: flex-start;
+    flex-wrap: wrap;
+    gap: 32px;
+    margin-top: 6px;
+    padding: 18px 4px 0;
+    border-top: 1px dashed rgba($primary-main, 0.3);
+
+    [data-theme="dark"] & {
+      border-top-color: rgba(255, 255, 255, 0.15);
+    }
+  }
+
+  &__signatory-item {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: 6px;
+    min-width: 180px;
+    max-width: 220px;
+  }
+
+  &__signatory-label {
+    font-size: 0.7rem;
+    font-weight: 700;
+    text-transform: uppercase;
+    letter-spacing: 0.5px;
+    color: $text-muted;
+    font-family: "Poppins", sans-serif;
+
+    [data-theme="dark"] & {
+      color: rgba(255, 255, 255, 0.45);
+    }
+  }
+
+  &__signatory-img-box {
+    width: 100%;
+    height: 56px;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    border-bottom: 1px solid $text-primary;
+    padding-bottom: 4px;
+
+    &--empty {
+      opacity: 0.5;
+    }
+
+    [data-theme="dark"] & {
+      border-bottom-color: rgba(255, 255, 255, 0.5);
+    }
+  }
+
+  &__signatory-img {
+    max-width: 100%;
+    max-height: 100%;
+    object-fit: contain;
+
+    [data-theme="dark"] & {
+      filter: invert(1) brightness(1.1);
+    }
+  }
+
+  &__signatory-name {
+    font-size: 0.75rem;
+    font-weight: 700;
+    text-transform: uppercase;
+    text-align: center;
+    color: $text-primary;
+    font-family: "Poppins", sans-serif;
+    line-height: 1.3;
+
+    [data-theme="dark"] & {
+      color: rgba(255, 255, 255, 0.88);
+    }
+  }
+
   &__footer {
     padding: 12px 20px !important;
     border-top: 1px solid $border-color;
     display: flex !important;
-    justify-content: space-between !important;
+    justify-content: flex-end !important;
     align-items: center !important;
     position: sticky;
     bottom: 0;
@@ -491,9 +571,40 @@
     font-weight: 500 !important;
     color: $text-muted !important;
     text-transform: uppercase !important;
+    margin-right: auto !important; // pushes CLOSE to the left
 
     &:hover {
       color: $primary-main !important;
+    }
+  }
+
+  &__btn-reject {
+    font-family: "Poppins", sans-serif !important;
+    font-size: 0.78rem !important;
+    font-weight: 600 !important;
+    border-radius: 8px !important;
+    padding: 7px 22px !important;
+    text-transform: uppercase !important;
+    box-shadow: none !important;
+    color: #d32f2f !important;
+    border-color: #d32f2f !important;
+
+    &:hover {
+      background-color: rgba(211, 47, 47, 0.08) !important;
+      box-shadow: none !important;
+    }
+
+    &:disabled {
+      opacity: 0.5 !important;
+    }
+
+    [data-theme="dark"] & {
+      color: #ef9a9a !important;
+      border-color: #ef9a9a !important;
+
+      &:hover {
+        background-color: rgba(239, 154, 154, 0.1) !important;
+      }
     }
   }
 

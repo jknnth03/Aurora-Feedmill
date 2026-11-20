@@ -253,6 +253,7 @@
     border-collapse: collapse;
     font-family: "Poppins", sans-serif;
     table-layout: fixed;
+    min-width: 1360px;
   }
 
   &__thead-row {
@@ -296,7 +297,6 @@
       border-right: 2px solid #000000 !important;
     }
 
-    // Attachment column header (spans both header rows)
     &--attachment {
       width: 150px;
       vertical-align: middle;
@@ -390,6 +390,7 @@
 
   &__th-obs-sub-row {
     display: flex;
+    flex-direction: column;
     align-items: center;
     justify-content: center;
     gap: 4px;
@@ -414,6 +415,7 @@
     width: 13px;
     height: 13px;
     flex-shrink: 0;
+    margin: 0 auto;
     padding: 0;
     border-radius: 3px;
     border: 1.5px solid $primary-main;
@@ -521,7 +523,6 @@
       padding: 6px 8px;
     }
 
-    // Attachment column cell (same look as COBS photo cell)
     &--attachment {
       text-align: left;
       padding: 6px 10px;
@@ -541,7 +542,10 @@
   }
 
   &__score-input {
-    width: 52px;
+    width: 100%;
+    max-width: 52px;
+    min-width: 0;
+    box-sizing: border-box;
     text-align: center;
     border: 1.5px solid $border-color;
     border-radius: 6px;
@@ -672,9 +676,6 @@
     }
   }
 
-  // ---------------------------------------------------------------------
-  // Attachment cell (edit mode) — mirrors cobs-sc__attach-*
-  // ---------------------------------------------------------------------
   &__attach-list {
     display: flex;
     flex-direction: column;
@@ -765,9 +766,6 @@
     }
   }
 
-  // ---------------------------------------------------------------------
-  // Attachment cell (view mode) — mirrors cobs-sc__attach-file-*
-  // ---------------------------------------------------------------------
   &__attach-file-list {
     display: flex;
     flex-direction: column;

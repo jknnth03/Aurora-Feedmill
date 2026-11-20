@@ -52,6 +52,13 @@ const downloadImageViaCanvas = (url, filename) =>
     img.src = url + (url.includes("?") ? "&" : "?") + "t=" + Date.now();
   });
 
+// Same step helpers as COBSStartCheckingDialog (View Checklist), so both
+// dialogs read the signatories the same way.
+const getStepAssignee = (entry, type, index = 0) => {
+  const steps = (entry?.steps ?? []).filter((s) => s.type === type);
+  return steps[index]?.assignees?.[0] ?? null;
+};
+
 const COBSShowReportDialog = ({ open, onClose, reportData, onRefetch }) => {
   const [downloadType, setDownloadType] = useState("PDF");
   const [previewOpen, setPreviewOpen] = useState(false);
@@ -90,14 +97,48 @@ const COBSShowReportDialog = ({ open, onClose, reportData, onRefetch }) => {
         .flatMap((r) => r.images || [])
     : [];
 
+  // Signatories: use signatory_1/2/3 when the API provides them, otherwise
+  // fall back to the steps (evaluate / approve #1 / approve #2).
+  const evaluateAssignee = getStepAssignee(data, "evaluate");
+  const reviewerAssignee = getStepAssignee(data, "approve", 0);
+  const noterAssignee = getStepAssignee(data, "approve", 1);
+
+  const signatory1 =
+    data.signatory_1 ??
+    (evaluateAssignee
+      ? {
+          name: evaluateAssignee.name,
+          evaluate_image: evaluateAssignee.signature_image,
+        }
+      : null);
+
+  const signatory2 =
+    data.signatory_2 ??
+    (reviewerAssignee
+      ? {
+          name: reviewerAssignee.name,
+          approve_image: reviewerAssignee.signature_image,
+        }
+      : null);
+
+  const signatory3 =
+    data.signatory_3 ??
+    (noterAssignee
+      ? {
+          name: noterAssignee.name,
+          assess_image: noterAssignee.signature_image,
+        }
+      : null);
+
+  const batchEvaluateeName =
+    data.evaluator ?? evaluateAssignee?.name ?? data.evaluatee ?? null;
+
   const signatureFromServer =
-    data.signatory_1?.evaluate_image ?? signatureRecordUrls[0] ?? null;
+    signatory1?.evaluate_image ?? signatureRecordUrls[0] ?? null;
 
   const signatureDataUrl = localSignatureDataUrl ?? signatureFromServer ?? null;
-  const signatoryName = localSignatoryName ?? data.signatory_1?.name ?? null;
-
-  const signatory2 = data.signatory_2 ?? null;
-  const signatory3 = data.signatory_3 ?? null;
+  const signatoryName =
+    localSignatoryName ?? signatory1?.name ?? batchEvaluateeName;
 
   const preparedName = data.user ?? null;
   const preparedSignature = data.user_signatory ?? null;

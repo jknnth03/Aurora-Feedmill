@@ -4,12 +4,17 @@ import ChevronLeftIcon from "@mui/icons-material/ChevronLeft";
 import ChevronRightIcon from "@mui/icons-material/ChevronRight";
 import FileDownloadIcon from "@mui/icons-material/FileDownload";
 import IconButton from "@mui/material/IconButton";
+import Tooltip from "@mui/material/Tooltip";
 import { useRememberQueryParams } from "../../../hooks/useRememberQueryParams";
 import useDebounce from "../../../hooks/useDebounce";
 import PageContainer from "../../../reusable-components/page-container/PageContainer";
 import UniversalTable from "../../../reusable-components/universal-table/UniversalTable";
 import TablePagination from "../../../reusable-components/table-pagination/TablePagination";
-import { useGetCobsQuery } from "../../../features/api/cobs/cobsApi";
+import {
+  useGetCobsQuery,
+  useGetReturnedCobsQuery,
+} from "../../../features/api/cobs/cobsApi";
+import { getWeekStatus, isWeekDone } from "../../cobs/cobsWeekUtils";
 import {
   getChipBg,
   getChipTextColor,
@@ -24,6 +29,7 @@ const COLUMNS = [
   { key: "checklist_name", label: "Checklist Name", sortable: false },
   { key: "week", label: "Week", sortable: false },
   { key: "status", label: "Status", sortable: false },
+  { key: "remarks", label: "Rejection Remarks", sortable: false },
 ];
 
 const STATUS_CHIP_MAP = {
@@ -35,33 +41,30 @@ const STATUS_CHIP_MAP = {
   "on going": "chip-processing",
   pending: "chip-pending",
   rejected: "chip-rejected",
+  returned: "chip-rejected",
   "checklist not yet created": "chip-pending",
 };
 
 const getCompletedWeeksCount = (weekMap) => {
   let count = 0;
   Object.values(weekMap).forEach((entries) => {
-    if (!Array.isArray(entries) || entries.length === 0) return;
-    const latest = entries.reduce((a, b) => (b.batch_no > a.batch_no ? b : a));
-    const status = latest?.status?.toLowerCase() ?? "";
-    if (status === "completed" || status === "done" || status === "approved") {
-      count += 1;
-    }
+    if (isWeekDone(entries)) count += 1;
   });
   return count;
 };
 
 const hasAnyInProgressWeek = (weekMap) => {
   return Object.values(weekMap).some((entries) => {
-    if (!Array.isArray(entries) || entries.length === 0) return false;
-    const latest = entries.reduce((a, b) => (b.batch_no > a.batch_no ? b : a));
-    const status = latest?.status?.toLowerCase() ?? "";
-    return status === "for acknowledgement" || status === "for approval";
+    const status = getWeekStatus(entries)?.toLowerCase();
+    return (
+      status === "for acknowledgement" ||
+      status === "for signature" ||
+      status === "on going"
+    );
   });
 };
 
-const getDerivedTableStatus = (weekMap) => {
-  const totalWeeks = Object.keys(weekMap).length;
+const getDerivedTableStatus = (weekMap, totalWeeks) => {
   const completedWeeks = getCompletedWeeksCount(weekMap);
   if (completedWeeks === 0 && !hasAnyInProgressWeek(weekMap)) return "Pending";
   if (completedWeeks === totalWeeks && !hasAnyInProgressWeek(weekMap))
@@ -78,7 +81,21 @@ const isChecklistNotYetCreated = (checklists, currentMonth) => {
   return createdMonth.startOf("month").isAfter(currentMonth.startOf("month"));
 };
 
-const flattenCobsData = (rawData, currentMonth) => {
+const buildReturnedMap = (rawReturned) => {
+  const list = Array.isArray(rawReturned)
+    ? rawReturned
+    : Array.isArray(rawReturned?.data)
+      ? rawReturned.data
+      : [];
+
+  const map = {};
+  list.forEach((item) => {
+    map[`${item?.unit_id}-${item?.batch_no}`] = item;
+  });
+  return map;
+};
+
+const flattenCobsData = (rawData, currentMonth, returnedMap = {}) => {
   if (!rawData) return [];
 
   const rows = [];
@@ -102,12 +119,27 @@ const flattenCobsData = (rawData, currentMonth) => {
 
     const notYetCreated = isChecklistNotYetCreated(checklists, currentMonth);
 
-    let derivedStatus = getDerivedTableStatus(weekMap);
+    let derivedStatus = getDerivedTableStatus(weekMap, totalWeeks);
+    let remarks = "—";
     let isLocked = false;
 
     if (notYetCreated) {
       derivedStatus = "Checklist Not Yet Created";
       isLocked = true;
+    } else {
+      const rejectedBatch =
+        allBatches
+          .map(
+            (b) =>
+              returnedMap[`${b?.unit_id ?? unitData?.unit_id}-${b?.batch_no}`],
+          )
+          .find(Boolean) ?? null;
+
+      if (rejectedBatch) {
+        derivedStatus = rejectedBatch.status ?? "Rejected";
+        const reason = rejectedBatch.rejection?.reason;
+        remarks = reason && String(reason).trim() ? reason : "—";
+      }
     }
 
     rows.push({
@@ -115,6 +147,7 @@ const flattenCobsData = (rawData, currentMonth) => {
       checklist_name: checklistName,
       week: `${completedWeeks}/${totalWeeks}`,
       status: derivedStatus,
+      remarks,
       _raw: latestBatch,
       _unitKey: unitKey,
       _unitData: unitData,
@@ -145,6 +178,26 @@ const StatusChip = ({ value }) => {
   );
 };
 
+const RemarksCell = ({ value }) => {
+  if (!value || value === "—") return <span className="cobs__dash">—</span>;
+
+  return (
+    <Tooltip title={value} placement="top">
+      <span
+        style={{
+          display: "inline-block",
+          maxWidth: 220,
+          overflow: "hidden",
+          textOverflow: "ellipsis",
+          whiteSpace: "nowrap",
+          verticalAlign: "bottom",
+        }}>
+        {value}
+      </span>
+    </Tooltip>
+  );
+};
+
 const COBSMonitoring = () => {
   const [page, setPage] = useState(1);
   const [rowsPerPage, setRowsPerPage] = useState(10);
@@ -157,7 +210,7 @@ const COBSMonitoring = () => {
   const search = queryParams.search ?? "";
   const debouncedSearch = useDebounce(search, 500);
 
-  const { data, isFetching, error } = useGetCobsQuery(
+  const { data, isFetching, error, refetch } = useGetCobsQuery(
     {
       month: currentMonth.format("MM"),
       year: currentMonth.format("YYYY"),
@@ -168,9 +221,19 @@ const COBSMonitoring = () => {
     },
   );
 
+  const {
+    data: returnedData,
+    isFetching: isFetchingReturned,
+    refetch: refetchReturned,
+  } = useGetReturnedCobsQuery(undefined, {
+    refetchOnMountOrArgChange: true,
+  });
+
   const is404 = error?.status === 404;
-  const tableData = flattenCobsData(data, currentMonth);
+  const returnedMap = buildReturnedMap(returnedData);
+  const tableData = flattenCobsData(data, currentMonth, returnedMap);
   const total = tableData.length;
+  const isLoading = isFetching || isFetchingReturned;
 
   const paginatedData = tableData.slice(
     (page - 1) * rowsPerPage,
@@ -195,9 +258,15 @@ const COBSMonitoring = () => {
   const handlePrevMonth = () => setCurrentMonth((m) => m.subtract(1, "month"));
   const handleNextMonth = () => setCurrentMonth((m) => m.add(1, "month"));
 
+  const handleRefetchAll = () => {
+    refetch();
+    refetchReturned();
+  };
+
   const handleRowClick = (row) => {
     if (row._isLocked) return;
     setSelectedUnitKey(row._unitKey);
+    handleRefetchAll();
   };
 
   const handleExport = async () => {
@@ -219,16 +288,20 @@ const COBSMonitoring = () => {
     }
   };
 
-  const columnsWithRender = COLUMNS.map((col) =>
-    col.key === "status"
-      ? { ...col, render: (val) => <StatusChip value={val} /> }
-      : col,
-  );
+  const columnsWithRender = COLUMNS.map((col) => {
+    if (col.key === "status") {
+      return { ...col, render: (val) => <StatusChip value={val} /> };
+    }
+    if (col.key === "remarks") {
+      return { ...col, render: (val) => <RemarksCell value={val} /> };
+    }
+    return col;
+  });
 
   return (
     <>
       <PageContainer
-        isEmpty={!isFetching && (tableData.length === 0 || is404)}
+        isEmpty={!isLoading && (tableData.length === 0 || is404)}
         actions={
           <div className="cobs__actions">
             <div className="cobs__filters">
@@ -274,7 +347,7 @@ const COBSMonitoring = () => {
         <UniversalTable
           columns={columnsWithRender}
           data={paginatedData}
-          isLoading={isFetching}
+          isLoading={isLoading}
           sortBy={sortBy}
           sortOrder={sortOrder}
           onSort={handleSort}
@@ -290,6 +363,7 @@ const COBSMonitoring = () => {
         year={Number(currentMonth.format("YYYY"))}
         onClose={() => setSelectedUnitKey(null)}
         isFetching={isFetching}
+        returnedMap={returnedMap}
       />
     </>
   );

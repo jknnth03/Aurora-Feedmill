@@ -52,6 +52,25 @@ const birdsApproval = apiSlice.injectEndpoints({
       },
       invalidatesTags: ["BirdsApprovals", "ApprovalsStatusCount"],
     }),
+
+    rejectBirdsApproval: builder.mutation({
+      query: ({ batch_no, assessor_id, remarks = "" }) => {
+        const formData = new FormData();
+        formData.append("batch_no", String(batch_no));
+        formData.append("section", "birds");
+        formData.append("action", "reject");
+        formData.append("comment", remarks);
+        if (assessor_id) {
+          formData.append("assessor_id", String(assessor_id));
+        }
+        return {
+          url: "/api/approvals/approve",
+          method: "POST",
+          body: formData,
+        };
+      },
+      invalidatesTags: ["BirdsApprovals", "ApprovalsStatusCount"],
+    }),
   }),
 });
 
@@ -59,4 +78,5 @@ export const {
   useGetBirdsQuestionnaireQuery,
   useGetBirdsApprovalsQuery,
   useApproveBirdsApprovalMutation,
+  useRejectBirdsApprovalMutation,
 } = birdsApproval;

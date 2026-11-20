@@ -19,7 +19,6 @@ import {
 } from "../../features/api/pests/pestApi";
 import { validateForm } from "./PestStartCheckingDialogValidation";
 import ConfirmDialog from "../../reusable-components/comfirm-dialog/ConfirmDialog";
-// NOTE: adjust this path depending on where COBSImagePreviewDialog lives
 import COBSImagePreviewDialog from "../cobs/COBSImagePreviewDialog";
 import "./PestStartCheckingDialog.scss";
 
@@ -125,6 +124,16 @@ const compressImage = async (file) => {
   }
 };
 
+const normalizeExistingImages = (images = [], imageIds = []) =>
+  (images ?? []).map((img, i) =>
+    typeof img === "string"
+      ? { id: imageIds?.[i] ?? null, url: img }
+      : {
+          id: img?.id ?? img?.image_id ?? null,
+          url: img?.url ?? img?.path ?? img?.image_url ?? "",
+        },
+  );
+
 const buildDraftGrid = (questionnaireData, responses = []) => {
   const pestGrid = {};
   const otherObservations = {};
@@ -156,9 +165,15 @@ const buildDraftGrid = (questionnaireData, responses = []) => {
         otherObservations[`${areaName}__${k}`] = v ?? "";
       });
     }
-    const imgs = resp?.images ?? raw?.images ?? [];
+    const imgs =
+      resp?.image_items ??
+      raw?.image_items ??
+      resp?.images ??
+      raw?.images ??
+      [];
+    const imgIds = resp?.image_ids ?? raw?.image_ids ?? [];
     if (Array.isArray(imgs) && imgs.length > 0) {
-      existingImages[areaName] = imgs;
+      existingImages[areaName] = normalizeExistingImages(imgs, imgIds);
     }
   });
 
@@ -199,6 +214,8 @@ const PestStartCheckingDialog = ({
   approverId,
   viewMode = false,
   continueMode = false,
+  editMode = false,
+  rejection = null,
   batchEntry = null,
 }) => {
   const [pestGrid, setPestGrid] = useState({});
@@ -220,6 +237,8 @@ const PestStartCheckingDialog = ({
   const firstErrorRef = useRef(null);
   const cameraInputRefs = useRef({});
   const galleryInputRefs = useRef({});
+
+  const isContinueLike = continueMode || editMode;
 
   const { data, isFetching } = useGetPestQuestionnaireQuery(checklistId, {
     skip: !open,
@@ -246,8 +265,6 @@ const PestStartCheckingDialog = ({
 
   const preparedName = batchEntry?.user ?? null;
   const preparedSignature = batchEntry?.user_signatory ?? null;
-  // Approvers now come from `steps` (type "approve"); signatory_2/3 are kept
-  // only as a fallback for older payloads.
   const approveSteps = (batchEntry?.steps ?? [])
     .filter((s) => s.type === "approve")
     .sort((a, b) => a.order - b.order);
@@ -306,7 +323,7 @@ const PestStartCheckingDialog = ({
 
   useEffect(() => {
     if (!open || viewMode) return;
-    if (continueMode && batchEntry && questionnaireData) {
+    if (isContinueLike && batchEntry && questionnaireData) {
       const {
         pestGrid: draftGrid,
         otherObservations: draftObs,
@@ -318,7 +335,7 @@ const PestStartCheckingDialog = ({
       setImages({});
       setRemarks(batchEntry.remarks ?? "");
       setNotes(batchEntry.notes ?? "");
-    } else if (!continueMode) {
+    } else if (!isContinueLike) {
       const initialGrid = {};
       inspectionAreas.forEach((area) => {
         pests.forEach((pest) => {
@@ -332,7 +349,7 @@ const PestStartCheckingDialog = ({
       setRemarks("");
       setNotes("");
     }
-  }, [open, continueMode, batchEntry, questionnaireData, viewMode]);
+  }, [open, continueMode, editMode, batchEntry, questionnaireData, viewMode]);
 
   useEffect(() => {
     if (submitAttempted && firstErrorRef.current) {
@@ -388,7 +405,6 @@ const PestStartCheckingDialog = ({
     });
   };
 
-  // Attachment handlers (always optional, no validation)
   const handleCameraCapture = (key, files) => {
     if (!files || files.length === 0) return;
 
@@ -483,7 +499,7 @@ const PestStartCheckingDialog = ({
     formData.append("start_at", getPeriodStartDate(period, month, year));
     formData.append(
       "batch_no",
-      continueMode ? (batchEntry?.batch_no ?? "") : "",
+      isContinueLike ? (batchEntry?.batch_no ?? "") : "",
     );
     formData.append("date", getTodayString());
     formData.append("remarks", remarks);
@@ -514,7 +530,17 @@ const PestStartCheckingDialog = ({
         }),
       );
 
-      // Same payload shape as COBS: image[rowIndex][fileIdx]
+      if (editMode) {
+        (existingImages[area.name] ?? []).forEach((img, keepIdx) => {
+          if (img?.id !== null && img?.id !== undefined) {
+            formData.append(
+              `keep_image[${responseIndex}][${keepIdx}]`,
+              String(img.id),
+            );
+          }
+        });
+      }
+
       const files = images[area.name] ?? [];
       for (let fileIdx = 0; fileIdx < files.length; fileIdx++) {
         const compressed = await compressImage(files[fileIdx]);
@@ -528,16 +554,40 @@ const PestStartCheckingDialog = ({
   };
 
   const performSubmit = async (isCompleted) => {
+    if (editMode) {
+      const hasMissingImageId = Object.values(existingImages)
+        .flat()
+        .some((img) => img?.id === null || img?.id === undefined);
+      if (hasMissingImageId) {
+        setConfirmOpen(false);
+        setErrors({
+          _submit:
+            "Unable to find the ID of one or more existing photos. Please contact the developer.",
+        });
+        return;
+      }
+    }
+
     setIsSubmitting(true);
     try {
       const formData = await buildFormData(isCompleted);
       const result = await storePestResponse(formData).unwrap();
       onSuccess?.(result);
       setConfirmOpen(false);
+      window.__snackbar__?.enqueueSnackbar(
+        result?.message ??
+          (isCompleted
+            ? "You successfully submitted the checklist!"
+            : "You successfully saved your draft!"),
+        { variant: "success" },
+      );
       handleClose();
-    } catch {
-      setErrors({ _submit: "Something went wrong. Please try again." });
+    } catch (err) {
+      const message =
+        err?.data?.message ?? "Something went wrong. Please try again.";
+      setErrors({ _submit: message });
       setConfirmOpen(false);
+      window.__snackbar__?.enqueueSnackbar(message, { variant: "error" });
     } finally {
       setIsSubmitting(false);
     }
@@ -588,6 +638,7 @@ const PestStartCheckingDialog = ({
 
   const getDialogTitle = () => {
     if (viewMode) return "View Checklist";
+    if (editMode) return "Edit Checklist";
     if (continueMode) return "Continue Checking";
     return "Start Checking";
   };
@@ -804,6 +855,29 @@ const PestStartCheckingDialog = ({
           </div>
         )}
 
+        {editMode && batchEntry && !isFetching && (
+          <div className="pest-sc__info-strip pest-sc__info-strip--draft">
+            <div className="pest-sc__info-item">
+              <span className="pest-sc__info-label">Rejected by</span>
+              <span className="pest-sc__info-value">
+                {rejection?.rejection?.by ?? "—"}
+              </span>
+            </div>
+            <div className="pest-sc__info-item">
+              <span className="pest-sc__info-label">Step</span>
+              <span className="pest-sc__info-value">
+                {rejection?.rejection?.step ?? "—"}
+              </span>
+            </div>
+            <div className="pest-sc__info-item">
+              <span className="pest-sc__info-label">Reason</span>
+              <span className="pest-sc__info-value">
+                {rejection?.rejection?.reason ?? "—"}
+              </span>
+            </div>
+          </div>
+        )}
+
         <DialogContent className="pest-sc__content">
           {isFetching ? (
             renderSkeleton()
@@ -854,8 +928,6 @@ const PestStartCheckingDialog = ({
                           item.sub_items?.map((sub, subIdx) => {
                             const isLastSub =
                               subIdx === item.sub_items.length - 1;
-                            // Divider after every observation group (incl. the last one,
-                            // since the Attachment column now follows it)
                             const addDivider = isLastSub;
                             return (
                               <th
@@ -894,8 +966,10 @@ const PestStartCheckingDialog = ({
                           ? (images[area.name] ?? [])
                           : [];
                         const existingFileList =
-                          !viewMode && continueMode
-                            ? (existingImages[area.name] ?? [])
+                          !viewMode && isContinueLike
+                            ? (existingImages[area.name] ?? []).map(
+                                (img) => img.url,
+                              )
                             : [];
 
                         return (
@@ -949,8 +1023,6 @@ const PestStartCheckingDialog = ({
                                 const checked = currentVal === sub.name;
                                 const isLastSub =
                                   subIdx === item.sub_items.length - 1;
-                                // Divider after every observation group (incl. the last one,
-                                // since the Attachment column now follows it)
                                 const addDivider = isLastSub;
                                 const isFirstSub = subIdx === 0;
                                 return (
@@ -994,7 +1066,6 @@ const PestStartCheckingDialog = ({
                               }),
                             )}
 
-                            {/* Attachment (always optional) */}
                             <td className="pest-sc__td pest-sc__td--attachment">
                               {viewMode ? (
                                 viewImages.length > 0 ? (
@@ -1374,19 +1445,27 @@ const PestStartCheckingDialog = ({
                   className="pest-sc__btn-close">
                   CLOSE
                 </Button>
-                <Button
-                  variant="outlined"
-                  onClick={() => handleSubmit(0)}
-                  disabled={isLoading || isSubmitting}
-                  className="pest-sc__btn-draft">
-                  {isLoading || isSubmitting ? "Saving..." : "SAVE AS DRAFT"}
-                </Button>
+                {!editMode && (
+                  <Button
+                    variant="outlined"
+                    onClick={() => handleSubmit(0)}
+                    disabled={isLoading || isSubmitting}
+                    className="pest-sc__btn-draft">
+                    {isLoading || isSubmitting ? "Saving..." : "SAVE AS DRAFT"}
+                  </Button>
+                )}
                 <Button
                   variant="contained"
                   onClick={() => handleSubmit(1)}
                   disabled={isLoading || isSubmitting}
                   className="pest-sc__btn-submit">
-                  {isLoading || isSubmitting ? "Submitting..." : "SUBMIT"}
+                  {isLoading || isSubmitting
+                    ? editMode
+                      ? "Re-submitting..."
+                      : "Submitting..."
+                    : editMode
+                      ? "RE-SUBMIT"
+                      : "SUBMIT"}
                 </Button>
               </div>
             </>
@@ -1405,9 +1484,15 @@ const PestStartCheckingDialog = ({
         open={confirmOpen}
         onClose={() => setConfirmOpen(false)}
         onConfirm={handleConfirmSubmit}
-        title="Submit Pest Inspection?"
-        message="Once submitted, this checklist will be marked as completed and can no longer be edited."
-        confirmLabel="Submit"
+        title={
+          editMode ? "Re-submit Pest Inspection?" : "Submit Pest Inspection?"
+        }
+        message={
+          editMode
+            ? "This will re-submit the corrected pest inspection checklist for approval."
+            : "Once submitted, this checklist will be marked as completed and can no longer be edited."
+        }
+        confirmLabel={editMode ? "Re-submit" : "Submit"}
         cancelLabel="Cancel"
         isLoading={isSubmitting}
         confirmVariant="primary"

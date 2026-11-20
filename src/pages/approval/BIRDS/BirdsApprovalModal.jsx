@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useState, useEffect } from "react";
 import Dialog from "@mui/material/Dialog";
 import DialogContent from "@mui/material/DialogContent";
 import DialogActions from "@mui/material/DialogActions";
@@ -7,9 +7,13 @@ import Button from "@mui/material/Button";
 import CloseIcon from "@mui/icons-material/Close";
 import GppMaybeIcon from "@mui/icons-material/GppMaybe";
 import CheckCircleIcon from "@mui/icons-material/CheckCircle";
+import CancelIcon from "@mui/icons-material/Cancel";
 import VisibilityIcon from "@mui/icons-material/Visibility";
 import Tooltip from "@mui/material/Tooltip";
-import { useApproveBirdsApprovalMutation } from "../../../features/api/approval/birdsApproval";
+import {
+  useApproveBirdsApprovalMutation,
+  useRejectBirdsApprovalMutation,
+} from "../../../features/api/approval/birdsApproval";
 import ConfirmDialog from "../../../reusable-components/comfirm-dialog/ConfirmDialog";
 // NOTE: adjust this path depending on where COBSImagePreviewDialog lives
 import COBSImagePreviewDialog from "../../cobs/COBSImagePreviewDialog";
@@ -84,23 +88,43 @@ const getLoggedInUser = () => {
   }
 };
 
+const getStepAssignee = (step) => step?.assignees?.[0] ?? null;
+
+const hasApproved = (assignee) =>
+  String(assignee?.decision ?? "").toLowerCase() === "approved";
+
 const BirdsApprovalModal = ({
   open,
   onClose,
   batchEntry = null,
   onApprove,
+  onReject,
+  currentUser = null,
 }) => {
   const [approveBirdsApproval, { isLoading: isApproving }] =
     useApproveBirdsApprovalMutation();
+  const [rejectBirdsApproval, { isLoading: isRejecting }] =
+    useRejectBirdsApprovalMutation();
 
   const [confirmOpen, setConfirmOpen] = useState(false);
+  const [rejectOpen, setRejectOpen] = useState(false);
   const [previewState, setPreviewState] = useState({
     open: false,
     images: [],
     index: 0,
   });
 
+  useEffect(() => {
+    if (!open) {
+      setConfirmOpen(false);
+      setRejectOpen(false);
+      setPreviewState((p) => ({ ...p, open: false }));
+    }
+  }, [open]);
+
   if (!batchEntry) return null;
+
+  const isBusy = isApproving || isRejecting;
 
   const responses = batchEntry.responses ?? [];
 
@@ -111,6 +135,38 @@ const BirdsApprovalModal = ({
         .filter(Boolean),
     ),
   ];
+
+  // Signatories (same idea as PestsApprovalModal): submitter, optional
+  // evaluator, and the approvers that already approved
+  const steps = batchEntry.steps ?? [];
+  const evaluateStep = steps.find((s) => s.type === "evaluate");
+  const approveSteps = steps
+    .filter((s) => s.type === "approve")
+    .sort((a, b) => a.order - b.order);
+
+  const evaluator = getStepAssignee(evaluateStep);
+  const approver1 = getStepAssignee(approveSteps[0]);
+  const approver2 = getStepAssignee(approveSteps[1]);
+
+  const submitterName = batchEntry.user ?? null;
+  const submitterSignature = batchEntry.user_signatory ?? null;
+
+  const evaluatorSignature = evaluator?.signature_image ?? null;
+  const evaluatorName = evaluator?.name ?? null;
+
+  const signatory2 =
+    approver1 && hasApproved(approver1)
+      ? { name: approver1.name, image: approver1.signature_image }
+      : null;
+  const signatory3 =
+    approver2 && hasApproved(approver2)
+      ? { name: approver2.name, image: approver2.signature_image }
+      : null;
+
+  const hasSubmitter = !!submitterName || !!submitterSignature;
+  const hasEvaluator = !!evaluatorSignature;
+  const hasSignatories =
+    hasSubmitter || hasEvaluator || !!signatory2 || !!signatory3;
 
   const openPreview = (imgs, idx) =>
     setPreviewState({ open: true, images: imgs, index: idx });
@@ -151,11 +207,43 @@ const BirdsApprovalModal = ({
       });
   };
 
+  const handleOpenReject = () => {
+    setRejectOpen(true);
+  };
+
+  const handleCloseReject = () => {
+    if (isRejecting) return;
+    setRejectOpen(false);
+  };
+
+  const handleConfirmReject = (remarks) => {
+    if (!batchEntry) return;
+    const trimmedRemarks = (remarks ?? "").trim();
+    if (!trimmedRemarks) return;
+
+    const loggedInUser = getLoggedInUser();
+    const approverId =
+      currentUser?.id ?? loggedInUser?.id ?? batchEntry.user_id;
+
+    rejectBirdsApproval({
+      batch_no: batchEntry.batch_no,
+      assessor_id: approverId,
+      remarks: trimmedRemarks,
+    })
+      .unwrap()
+      .then(() => {
+        setRejectOpen(false);
+        onReject?.(batchEntry);
+      })
+      .catch((err) => console.error("Reject failed:", err));
+  };
+
   return (
     <Dialog
       open={open}
       onClose={(_, reason) => {
         if (reason === "backdropClick") return;
+        if (isBusy) return;
         onClose();
       }}
       disableEscapeKeyDown
@@ -172,7 +260,11 @@ const BirdsApprovalModal = ({
           {batchEntry.period_display ?? "—"} ({batchEntry.month_display ?? "—"}/
           {new Date(batchEntry.start_at).getFullYear()})
         </span>
-        <IconButton size="small" className="birdsam__close" onClick={onClose}>
+        <IconButton
+          size="small"
+          className="birdsam__close"
+          onClick={onClose}
+          disabled={isBusy}>
           <CloseIcon fontSize="small" />
         </IconButton>
       </div>
@@ -321,28 +413,124 @@ const BirdsApprovalModal = ({
               </span>
             </div>
             <div className="birdsam__others-field">
-              <span className="birdsam__others-label">Companion</span>
+              <span className="birdsam__others-label">Remarks</span>
               <span className="birdsam__text-display">
-                {batchEntry.evaluator || "—"}
+                {batchEntry.remarks || "—"}
               </span>
             </div>
           </div>
         </div>
+
+        {hasSignatories && (
+          <div className="birdsam__signatories-row">
+            {hasSubmitter && (
+              <div className="birdsam__signatory-item">
+                <span className="birdsam__signatory-label">Submitted by:</span>
+                {submitterSignature ? (
+                  <div className="birdsam__signatory-img-box">
+                    <img
+                      src={submitterSignature}
+                      alt="submitted-by"
+                      className="birdsam__signatory-img"
+                    />
+                  </div>
+                ) : (
+                  <div className="birdsam__signatory-img-box birdsam__signatory-img-box--empty" />
+                )}
+                {submitterName && (
+                  <span className="birdsam__signatory-name">
+                    {submitterName}
+                  </span>
+                )}
+              </div>
+            )}
+            {hasEvaluator && (
+              <div className="birdsam__signatory-item">
+                <span className="birdsam__signatory-label">
+                  Acknowledged by:
+                </span>
+                <div className="birdsam__signatory-img-box">
+                  <img
+                    src={evaluatorSignature}
+                    alt="acknowledged-by"
+                    className="birdsam__signatory-img"
+                  />
+                </div>
+                {evaluatorName && (
+                  <span className="birdsam__signatory-name">
+                    {evaluatorName}
+                  </span>
+                )}
+              </div>
+            )}
+            {signatory2 && (
+              <div className="birdsam__signatory-item">
+                <span className="birdsam__signatory-label">Noted by:</span>
+                {signatory2.image ? (
+                  <div className="birdsam__signatory-img-box">
+                    <img
+                      src={signatory2.image}
+                      alt="noted-by"
+                      className="birdsam__signatory-img"
+                    />
+                  </div>
+                ) : (
+                  <div className="birdsam__signatory-img-box birdsam__signatory-img-box--empty" />
+                )}
+                {signatory2.name && (
+                  <span className="birdsam__signatory-name">
+                    {signatory2.name}
+                  </span>
+                )}
+              </div>
+            )}
+            {signatory3 && (
+              <div className="birdsam__signatory-item">
+                <span className="birdsam__signatory-label">Reviewed by:</span>
+                {signatory3.image ? (
+                  <div className="birdsam__signatory-img-box">
+                    <img
+                      src={signatory3.image}
+                      alt="reviewed-by"
+                      className="birdsam__signatory-img"
+                    />
+                  </div>
+                ) : (
+                  <div className="birdsam__signatory-img-box birdsam__signatory-img-box--empty" />
+                )}
+                {signatory3.name && (
+                  <span className="birdsam__signatory-name">
+                    {signatory3.name}
+                  </span>
+                )}
+              </div>
+            )}
+          </div>
+        )}
       </DialogContent>
 
       <DialogActions className="birdsam__footer">
         <Button
           variant="text"
           onClick={onClose}
-          disabled={isApproving}
+          disabled={isBusy}
           className="birdsam__btn-close">
           CLOSE
+        </Button>
+        <Button
+          variant="outlined"
+          color="error"
+          startIcon={<CancelIcon sx={{ fontSize: 16 }} />}
+          onClick={handleOpenReject}
+          disabled={isBusy}
+          className="birdsam__btn-reject">
+          REJECT
         </Button>
         <Button
           variant="contained"
           startIcon={<CheckCircleIcon sx={{ fontSize: 16 }} />}
           onClick={handleAcknowledgeClick}
-          disabled={isApproving}
+          disabled={isBusy}
           className="birdsam__btn-approve">
           {isApproving ? "SUBMITTING…" : "ACKNOWLEDGE"}
         </Button>
@@ -365,6 +553,22 @@ const BirdsApprovalModal = ({
         onClose={closePreview}
         images={previewState.images}
         initialIndex={previewState.index}
+      />
+
+      <ConfirmDialog
+        open={rejectOpen}
+        onClose={handleCloseReject}
+        onConfirm={handleConfirmReject}
+        title="Reject this report?"
+        message={`You are about to reject Batch #${batchEntry.batch_no} — ${batchEntry.checklist_name ?? "—"}. Please provide a reason. This action cannot be undone.`}
+        confirmLabel="REJECT"
+        cancelLabel="Cancel"
+        isLoading={isRejecting}
+        confirmVariant="danger"
+        showRemarksField
+        remarksLabel="Remarks"
+        remarksPlaceholder="Enter the reason for rejection"
+        remarksRequired
       />
     </Dialog>
   );

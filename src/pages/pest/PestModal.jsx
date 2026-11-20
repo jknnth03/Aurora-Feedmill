@@ -82,6 +82,60 @@ const isDraftEntry = (entry) => {
   return entry.is_completed === 0 || entry.is_completed === false;
 };
 
+// A batch listed in /returned only counts as rejected while it is still
+// waiting for the fix. It is NOT rejected anymore when:
+//  - it is already done/approved/completed,
+//  - a newer batch (higher batch_no) exists in the same period, or
+//  - its latest event is "resubmitted".
+// `periodEntries` = all batches of the period this batch belongs to.
+// Same helper is used in Pest.jsx.
+const isActiveRejection = (batch, periodEntries = []) => {
+  const status = batch?.status?.toLowerCase() ?? "";
+  if (status === "done" || status === "approved" || status === "completed")
+    return false;
+
+  const hasNewerBatch = periodEntries.some(
+    (e) => Number(e?.batch_no) > Number(batch?.batch_no),
+  );
+  if (hasNewerBatch) return false;
+
+  const events = Array.isArray(batch?.events) ? [...batch.events] : [];
+  if (events.length > 0) {
+    events.sort((a, b) => new Date(a?.at ?? 0) - new Date(b?.at ?? 0));
+    if (events[events.length - 1]?.type === "resubmitted") return false;
+  }
+  return true;
+};
+
+// Looks for an active rejected batch among the entries of a period in the
+// returned list from GET /api/responses/returned.
+// Key format: `${checklist_id}-${batch_no}` (same as buildReturnedMap in
+// Pest.jsx). The latest entry is checked first. Rejections that were
+// superseded by a newer batch, resubmitted or done are skipped
+// (see isActiveRejection).
+// Returns { rejection, entry } (entry = the matching batch) or null.
+const getRejectionMatch = (entries, returnedMap, checklistId) => {
+  if (!Array.isArray(entries) || entries.length === 0) return null;
+
+  const latest = getLatestEntry(entries);
+  const ordered = latest
+    ? [latest, ...entries.filter((e) => e !== latest)]
+    : entries;
+
+  for (const entry of ordered) {
+    const key = `${entry?.checklist_id ?? checklistId}-${entry?.batch_no}`;
+    const rejection = returnedMap?.[key];
+    if (rejection && isActiveRejection(entry, entries))
+      return { rejection, entry };
+  }
+  return null;
+};
+
+const getDisplayStatus = (entries, rejection) => {
+  if (rejection) return rejection.status ?? "Rejected";
+  return getWeekStatus(entries);
+};
+
 const getDoneOn = (entries) => {
   if (!Array.isArray(entries) || entries.length === 0) return "—";
   const latest = getLatestEntry(entries);
@@ -118,6 +172,29 @@ const StatusChip = ({ status }) => {
   );
 };
 
+// Rejected periods show the rejection reason from the returned endpoint
+const RemarksCell = ({ rejection }) => {
+  const reason = rejection?.rejection?.reason;
+  const text = reason && String(reason).trim() ? reason : "—";
+
+  if (text === "—") return <span className="pest-cm__dash">—</span>;
+  return (
+    <Tooltip title={text} placement="top">
+      <span
+        style={{
+          display: "inline-block",
+          maxWidth: 160,
+          overflow: "hidden",
+          textOverflow: "ellipsis",
+          whiteSpace: "nowrap",
+          verticalAlign: "bottom",
+        }}>
+        {text}
+      </span>
+    </Tooltip>
+  );
+};
+
 const TimelineCell = ({ entries, period, onOpenTimeline }) => {
   const latest = getLatestEntry(entries);
   const canOpen = hasAcknowledgeableTimeline(entries);
@@ -148,10 +225,13 @@ const RowActionMenu = ({
   fallbackEvaluatorId,
   fallbackApproverId,
   isPreviousPeriodDone,
+  rejection,
+  rejectedEntry,
   onStartChecking,
   onContinueChecking,
   onShowReport,
   onShowChecklist,
+  onEditChecklist,
 }) => {
   const [anchor, setAnchor] = useState(null);
   const latest = getLatestEntry(entries);
@@ -160,6 +240,13 @@ const RowActionMenu = ({
   const isForAcknowledgement =
     statusLower === "for acknowledgement" || statusLower === "done";
   const isDraft = latest ? isDraftEntry(latest) : false;
+
+  // Rejected periods get the same menu as "For Acknowledgement" (plus Edit),
+  // instead of falling through to "Start Checking"
+  const isRejected = Boolean(rejection) || statusLower === "rejected";
+
+  const canEdit = statusLower !== "done";
+
   const hasEntries = Array.isArray(entries) && entries.length > 0;
   const canAct = hasEntries || isPreviousPeriodDone;
 
@@ -190,8 +277,30 @@ const RowActionMenu = ({
         anchorOrigin={{ vertical: "bottom", horizontal: "right" }}
         transformOrigin={{ vertical: "top", horizontal: "right" }}
         slotProps={{ paper: { className: "pest-cm__menu-paper" } }}>
-        {isForAcknowledgement
+        {isForAcknowledgement || isRejected
           ? [
+              canEdit && (
+                <MenuItem
+                  key="edit"
+                  className="pest-cm__menu-item"
+                  onClick={() => {
+                    close();
+                    onEditChecklist?.({
+                      period,
+                      unitName,
+                      unitId: resolvedUnitId,
+                      evaluatorId: resolvedEvaluatorId,
+                      approverId: resolvedApproverId,
+                      checklistId: resolvedChecklistId,
+                      // The rejected batch itself (falls back to the latest)
+                      batchEntry: rejectedEntry ?? latest,
+                      rejection,
+                    });
+                  }}>
+                  <EditIcon className="pest-cm__menu-icon" />
+                  Edit
+                </MenuItem>
+              ),
               <MenuItem
                 key="report"
                 className="pest-cm__menu-item"
@@ -279,11 +388,13 @@ const PestModal = ({
   onClose,
   isFetching,
   onRefetch,
+  returnedMap = {},
 }) => {
   const [startCheckingData, setStartCheckingData] = useState(null);
   const [continueCheckingData, setContinueCheckingData] = useState(null);
   const [showReportData, setShowReportData] = useState(null);
   const [showChecklistData, setShowChecklistData] = useState(null);
+  const [editChecklistData, setEditChecklistData] = useState(null);
   const [timelineData, setTimelineData] = useState(null);
 
   const monthLabel = MONTHS[(month ?? 1) - 1];
@@ -311,7 +422,7 @@ const PestModal = ({
         fullWidth
         className="pest-cm"
         slotProps={{
-          paper: { className: "pest-cm__paper", sx: { maxWidth: 700 } },
+          paper: { className: "pest-cm__paper", sx: { maxWidth: 850 } },
         }}>
         <DialogTitle className="pest-cm__title">
           Checklist for the Month of {monthLabel} {year}
@@ -326,6 +437,7 @@ const PestModal = ({
                 <th className="pest-cm__th pest-cm__th--doneon">Done On</th>
                 <th className="pest-cm__th pest-cm__th--timeline">Timeline</th>
                 <th className="pest-cm__th pest-cm__th--status">Status</th>
+                <th className="pest-cm__th pest-cm__th--remarks">Remarks</th>
                 <th className="pest-cm__th pest-cm__th--actions">Actions</th>
               </tr>
             </thead>
@@ -333,7 +445,7 @@ const PestModal = ({
               {isFetching
                 ? Array.from({ length: 2 }).map((_, idx) => (
                     <tr key={idx} className="pest-cm__tr">
-                      {Array.from({ length: 6 }).map((_, i) => (
+                      {Array.from({ length: 7 }).map((_, i) => (
                         <td key={i} className="pest-cm__td">
                           <Skeleton variant="text" width="70%" height={20} />
                         </td>
@@ -345,6 +457,13 @@ const PestModal = ({
                       index === 0 ? null : rows[index - 1].entries;
                     const isPreviousPeriodDone =
                       index === 0 || isWeekDone(previousEntries);
+                    const rejectionMatch = getRejectionMatch(
+                      entries,
+                      returnedMap,
+                      checklistId,
+                    );
+                    const rejection = rejectionMatch?.rejection ?? null;
+                    const rejectedEntry = rejectionMatch?.entry ?? null;
                     return (
                       <tr key={period} className="pest-cm__tr">
                         <td className="pest-cm__td">{unitName}</td>
@@ -360,7 +479,12 @@ const PestModal = ({
                           />
                         </td>
                         <td className="pest-cm__td">
-                          <StatusChip status={getWeekStatus(entries)} />
+                          <StatusChip
+                            status={getDisplayStatus(entries, rejection)}
+                          />
+                        </td>
+                        <td className="pest-cm__td pest-cm__td--remarks">
+                          <RemarksCell rejection={rejection} />
                         </td>
                         <td className="pest-cm__td pest-cm__td--actions">
                           <RowActionMenu
@@ -372,10 +496,13 @@ const PestModal = ({
                             fallbackEvaluatorId={fallbackEvaluatorId}
                             fallbackApproverId={fallbackApproverId}
                             isPreviousPeriodDone={isPreviousPeriodDone}
+                            rejection={rejection}
+                            rejectedEntry={rejectedEntry}
                             onStartChecking={setStartCheckingData}
                             onContinueChecking={setContinueCheckingData}
                             onShowReport={setShowReportData}
                             onShowChecklist={setShowChecklistData}
+                            onEditChecklist={setEditChecklistData}
                           />
                         </td>
                       </tr>
@@ -429,6 +556,27 @@ const PestModal = ({
         year={year}
         continueMode
         batchEntry={continueCheckingData?.batchEntry}
+      />
+
+      {/* Edit a rejected checklist: same submit API, keeps/removes old photos */}
+      <PestStartCheckingDialog
+        open={Boolean(editChecklistData)}
+        onClose={() => setEditChecklistData(null)}
+        onSuccess={() => {
+          setEditChecklistData(null);
+          onRefetch?.();
+        }}
+        unitName={editChecklistData?.unitName}
+        period={editChecklistData?.period}
+        unitId={editChecklistData?.unitId}
+        evaluatorId={editChecklistData?.evaluatorId}
+        approverId={editChecklistData?.approverId}
+        checklistId={editChecklistData?.checklistId}
+        month={month}
+        year={year}
+        editMode
+        rejection={editChecklistData?.rejection}
+        batchEntry={editChecklistData?.batchEntry}
       />
 
       <PestStartCheckingDialog

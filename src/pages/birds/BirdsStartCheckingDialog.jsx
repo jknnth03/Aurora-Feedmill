@@ -22,9 +22,7 @@ import {
 import { validateForm } from "./BirdsStartCheckingDialogValidation";
 import "./BirdsStartCheckingDialog.scss";
 import { useGetWastagesQuery } from "../../features/api/masterlist/wastagesApi";
-import { useGetInfestationLevelsQuery } from "../../features/api/masterlist/infestationLevelApi";
 import ConfirmDialog from "../../reusable-components/comfirm-dialog/ConfirmDialog";
-// NOTE: adjust this path depending on where COBSImagePreviewDialog lives
 import COBSImagePreviewDialog from "../cobs/COBSImagePreviewDialog";
 
 const MAX_IMAGE_EDGE = 1600;
@@ -128,6 +126,16 @@ const compressImage = async (file) => {
   }
 };
 
+const normalizeExistingImages = (images = [], imageIds = []) =>
+  (images ?? []).map((img, i) =>
+    typeof img === "string"
+      ? { id: imageIds?.[i] ?? null, url: img }
+      : {
+          id: img?.id ?? img?.image_id ?? null,
+          url: img?.url ?? img?.path ?? img?.image_url ?? "",
+        },
+  );
+
 const buildDraftState = (questionnaireData, responses = []) => {
   const infestationLevel = {};
   const treatmentDose = {};
@@ -157,9 +165,15 @@ const buildDraftState = (questionnaireData, responses = []) => {
       wastageSelection[areaName] =
         typeof first === "string" ? first : (first?.name ?? "");
     }
-    const imgs = resp?.images ?? raw?.images ?? [];
+    const imgs =
+      resp?.image_items ??
+      raw?.image_items ??
+      resp?.images ??
+      raw?.images ??
+      [];
+    const imgIds = resp?.image_ids ?? raw?.image_ids ?? [];
     if (Array.isArray(imgs) && imgs.length > 0) {
-      existingImages[areaName] = imgs;
+      existingImages[areaName] = normalizeExistingImages(imgs, imgIds);
     }
   });
 
@@ -276,6 +290,8 @@ const BirdsStartCheckingDialog = ({
   approverId,
   viewMode = false,
   continueMode = false,
+  editMode = false,
+  rejection = null,
   batchEntry = null,
 }) => {
   const [infestationLevel, setInfestationLevel] = useState({});
@@ -301,6 +317,8 @@ const BirdsStartCheckingDialog = ({
   const cameraInputRefs = useRef({});
   const galleryInputRefs = useRef({});
 
+  const isContinueLike = continueMode || editMode;
+
   const { data, isFetching } = useGetBirdsQuestionnaireTemplateQuery(
     checklistId,
     { skip: !open || !checklistId },
@@ -308,15 +326,15 @@ const BirdsStartCheckingDialog = ({
   const { data: wastagesData } = useGetWastagesQuery(undefined, {
     skip: !open,
   });
-  const { data: inspectionLevelData, isFetching: isFetchingLevels } =
-    useGetInfestationLevelsQuery(undefined, { skip: !open });
   const [createBird, { isLoading }] = useCreateBirdMutation();
 
   const questionnaireData = data?.data;
   const inspectionAreas =
     questionnaireData?.items?.find((s) => s.name === "Inspection Areas")
       ?.items ?? [];
-  const infestationLevelItems = inspectionLevelData?.data ?? [];
+  const infestationLevelItems =
+    questionnaireData?.items?.find((s) => s.name === "Infestation Level")
+      ?.items ?? [];
   const wastageOptions = wastagesData?.data ?? [];
 
   const errorCount = Object.keys(errors).length;
@@ -349,7 +367,7 @@ const BirdsStartCheckingDialog = ({
 
   useEffect(() => {
     if (!open || viewMode) return;
-    if (continueMode && batchEntry && questionnaireData) {
+    if (isContinueLike && batchEntry && questionnaireData) {
       const draft = buildDraftState(
         questionnaireData,
         batchEntry.responses ?? [],
@@ -362,14 +380,16 @@ const BirdsStartCheckingDialog = ({
       setImages({});
       setOthersDate(
         clampDateToRange(
-          batchEntry.start_at ?? getTodayString(),
+          batchEntry.start_at
+            ? String(batchEntry.start_at).split(" ")[0].split("T")[0]
+            : getTodayString(),
           periodDateRange.min,
           periodDateRange.max,
         ),
       );
       setCompanion(batchEntry.evaluator ?? batchEntry.companion ?? "");
       setRemarks(batchEntry.remarks ?? "");
-    } else if (!continueMode) {
+    } else if (!isContinueLike) {
       const initWastage = {};
       inspectionAreas.forEach((area) => {
         initWastage[area.name] = "";
@@ -390,7 +410,7 @@ const BirdsStartCheckingDialog = ({
       setCompanion("");
       setRemarks("");
     }
-  }, [open, continueMode, batchEntry, questionnaireData, viewMode]);
+  }, [open, continueMode, editMode, batchEntry, questionnaireData, viewMode]);
 
   useEffect(() => {
     if (submitAttempted && firstErrorRef.current) {
@@ -488,7 +508,6 @@ const BirdsStartCheckingDialog = ({
     );
   };
 
-  // Attachment handlers (always optional, no validation)
   const handleCameraCapture = (key, files) => {
     if (!files || files.length === 0) return;
 
@@ -591,7 +610,7 @@ const BirdsStartCheckingDialog = ({
     formData.append("start_at", othersDate ?? getTodayString());
     formData.append(
       "batch_no",
-      continueMode ? (batchEntry?.batch_no ?? "") : "",
+      isContinueLike ? (batchEntry?.batch_no ?? "") : "",
     );
     formData.append("evaluator_name", companion.trim());
     formData.append("remarks", remarks);
@@ -613,7 +632,14 @@ const BirdsStartCheckingDialog = ({
         }),
       );
 
-      // Same payload shape as COBS: image[rowIndex][fileIdx]
+      if (editMode) {
+        (existingImages[area.name] ?? []).forEach((img, keepIdx) => {
+          if (img?.id !== null && img?.id !== undefined) {
+            formData.append(`keep_image[${index}][${keepIdx}]`, String(img.id));
+          }
+        });
+      }
+
       const files = images[area.name] ?? [];
       for (let fileIdx = 0; fileIdx < files.length; fileIdx++) {
         const compressed = await compressImage(files[fileIdx]);
@@ -650,14 +676,38 @@ const BirdsStartCheckingDialog = ({
   };
 
   const executeSubmit = async (isCompleted) => {
+    if (editMode) {
+      const hasMissingImageId = Object.values(existingImages)
+        .flat()
+        .some((img) => img?.id === null || img?.id === undefined);
+      if (hasMissingImageId) {
+        setConfirmOpen(false);
+        setErrors({
+          _submit:
+            "Unable to find the ID of one or more existing photos. Please contact the developer.",
+        });
+        return;
+      }
+    }
+
     setIsSubmitting(true);
     try {
       const formData = await buildFormData(isCompleted);
       const result = await createBird(formData).unwrap();
       onSuccess?.(result);
+      window.__snackbar__?.enqueueSnackbar(
+        result?.message ??
+          (isCompleted
+            ? "You successfully submitted the checklist!"
+            : "You successfully saved your draft!"),
+        { variant: "success" },
+      );
       handleClose();
-    } catch {
-      setErrors({ _submit: "Something went wrong. Please try again." });
+    } catch (err) {
+      const message =
+        err?.data?.message ?? "Something went wrong. Please try again.";
+      setErrors({ _submit: message });
+      window.__snackbar__?.enqueueSnackbar(message, { variant: "error" });
     } finally {
       setIsSubmitting(false);
     }
@@ -687,6 +737,7 @@ const BirdsStartCheckingDialog = ({
 
   const getDialogTitle = () => {
     if (viewMode) return "View Checklist";
+    if (editMode) return "Edit Checklist";
     if (continueMode) return "Continue Checking";
     return "Start Checking";
   };
@@ -787,7 +838,7 @@ const BirdsStartCheckingDialog = ({
     </div>
   );
 
-  const isLoadingContent = isFetching || isFetchingLevels;
+  const isLoadingContent = isFetching;
 
   return (
     <>
@@ -829,6 +880,29 @@ const BirdsStartCheckingDialog = ({
               <span className="birds-sc__info-label">Started</span>
               <span className="birds-sc__info-value">
                 {formatDateTime(batchEntry.start_at)}
+              </span>
+            </div>
+          </div>
+        )}
+
+        {editMode && batchEntry && !isLoadingContent && (
+          <div className="birds-sc__info-strip birds-sc__info-strip--draft">
+            <div className="birds-sc__info-item">
+              <span className="birds-sc__info-label">Rejected by</span>
+              <span className="birds-sc__info-value">
+                {rejection?.rejection?.by ?? "—"}
+              </span>
+            </div>
+            <div className="birds-sc__info-item">
+              <span className="birds-sc__info-label">Step</span>
+              <span className="birds-sc__info-value">
+                {rejection?.rejection?.step ?? "—"}
+              </span>
+            </div>
+            <div className="birds-sc__info-item">
+              <span className="birds-sc__info-label">Reason</span>
+              <span className="birds-sc__info-value">
+                {rejection?.rejection?.reason ?? "—"}
               </span>
             </div>
           </div>
@@ -927,8 +1001,10 @@ const BirdsStartCheckingDialog = ({
                           ? (images[area.name] ?? [])
                           : [];
                         const existingFileList =
-                          !viewMode && continueMode
-                            ? (existingImages[area.name] ?? [])
+                          !viewMode && isContinueLike
+                            ? (existingImages[area.name] ?? []).map(
+                                (img) => img.url,
+                              )
                             : [];
 
                         return (
@@ -1066,7 +1142,6 @@ const BirdsStartCheckingDialog = ({
                               )}
                             </td>
 
-                            {/* Attachment (always optional, not affected by Low level) */}
                             <td className="birds-sc__td birds-sc__td--attachment">
                               {viewMode ? (
                                 viewImages.length > 0 ? (
@@ -1275,43 +1350,22 @@ const BirdsStartCheckingDialog = ({
 
                     <div className="birds-sc__others-field birds-sc__others-field--half">
                       <label className="birds-sc__others-label">
-                        Companion
+                        Remarks (Optional)
                       </label>
                       {viewMode ? (
                         <span className="birds-sc__text-display">
-                          {batchEntry?.evaluator ||
-                            batchEntry?.companion ||
-                            "—"}
+                          {batchEntry?.remarks || "—"}
                         </span>
                       ) : (
-                        <input
-                          type="text"
-                          className="birds-sc__text-input"
-                          placeholder="Enter companion name"
-                          value={companion}
-                          onChange={(e) => setCompanion(e.target.value)}
+                        <textarea
+                          className="birds-sc__others-textarea"
+                          placeholder="Type here"
+                          value={remarks}
+                          onChange={(e) => setRemarks(e.target.value)}
+                          rows={1}
                         />
                       )}
                     </div>
-                  </div>
-
-                  <div className="birds-sc__others-field birds-sc__others-field--remarks">
-                    <label className="birds-sc__others-label">
-                      Remarks (Optional)
-                    </label>
-                    {viewMode ? (
-                      <span className="birds-sc__text-display">
-                        {batchEntry?.remarks || "—"}
-                      </span>
-                    ) : (
-                      <textarea
-                        className="birds-sc__others-textarea"
-                        placeholder="Type here"
-                        value={remarks}
-                        onChange={(e) => setRemarks(e.target.value)}
-                        rows={2}
-                      />
-                    )}
                   </div>
                 </div>
               </div>
@@ -1423,19 +1477,27 @@ const BirdsStartCheckingDialog = ({
                   className="birds-sc__btn-close">
                   CLOSE
                 </Button>
-                <Button
-                  variant="outlined"
-                  onClick={() => handleSubmitClick(0)}
-                  disabled={isLoading || isSubmitting}
-                  className="birds-sc__btn-draft">
-                  {isLoading || isSubmitting ? "Saving..." : "SAVE AS DRAFT"}
-                </Button>
+                {!editMode && (
+                  <Button
+                    variant="outlined"
+                    onClick={() => handleSubmitClick(0)}
+                    disabled={isLoading || isSubmitting}
+                    className="birds-sc__btn-draft">
+                    {isLoading || isSubmitting ? "Saving..." : "SAVE AS DRAFT"}
+                  </Button>
+                )}
                 <Button
                   variant="contained"
                   onClick={() => handleSubmitClick(1)}
                   disabled={isLoading || isSubmitting}
                   className="birds-sc__btn-submit">
-                  {isLoading || isSubmitting ? "Submitting..." : "SUBMIT"}
+                  {isLoading || isSubmitting
+                    ? editMode
+                      ? "Re-submitting..."
+                      : "Submitting..."
+                    : editMode
+                      ? "RE-SUBMIT"
+                      : "SUBMIT"}
                 </Button>
               </div>
             </>
@@ -1454,9 +1516,13 @@ const BirdsStartCheckingDialog = ({
         open={confirmOpen}
         onClose={() => setConfirmOpen(false)}
         onConfirm={handleConfirmSubmit}
-        title="Submit Checklist?"
-        message="Are you sure you want to submit this bird inspection checklist? This action cannot be undone."
-        confirmLabel="Submit"
+        title={editMode ? "Re-submit Checklist?" : "Submit Checklist?"}
+        message={
+          editMode
+            ? "This will re-submit the corrected bird inspection checklist for approval."
+            : "Are you sure you want to submit this bird inspection checklist? This action cannot be undone."
+        }
+        confirmLabel={editMode ? "Re-submit" : "Submit"}
         cancelLabel="Cancel"
         isLoading={isSubmitting}
         confirmVariant="primary"

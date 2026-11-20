@@ -17,203 +17,349 @@ const MONTHS = [
   "Dec",
 ];
 
-/**
- * Builds a pivot structure:
- * {
- *   [year]: {
- *     [unitName]: {
- *       [monthIndex 0-11]: number[]
- *     }
- *   }
- * }
- */
-const buildPivot = (apiData) => {
-  const pivot = {};
+const HEADER_ROW = 3;
+const FONT = { name: "Yu Gothic", size: 12 };
+const DERIVED_FILL = "FFC55A11";
+const INPUT_FILL = "FFFFC000";
 
-  if (!apiData) return pivot;
+const COLUMNS = [
+  { header: "Audit Date", width: 16.4 },
+  {
+    header: "Audit Count/ per unit/mo",
+    width: 13.3,
+    fill: DERIVED_FILL,
+    wrapHeader: true,
+  },
+  { header: "Month", width: 10, fill: DERIVED_FILL },
+  { header: "Month-Year", width: 13, fill: DERIVED_FILL },
+  {
+    header: "Month per week",
+    width: 12.7,
+    fill: DERIVED_FILL,
+    wrapHeader: true,
+  },
+  {
+    header: "Yrly Ref Count2",
+    width: 10.4,
+    fill: DERIVED_FILL,
+    wrapHeader: true,
+    center: true,
+  },
+  { header: "Year", width: 7.9, fill: DERIVED_FILL },
+  { header: "Qua", width: 7.6, fill: DERIVED_FILL, center: true },
+  { header: "Department", width: 33, fill: INPUT_FILL },
+  { header: "Unit", width: 27.7, fill: INPUT_FILL },
+  { header: "Categ", width: 25.6, fill: INPUT_FILL },
+  { header: "P#", width: 13.2, fill: INPUT_FILL, center: true },
+  { header: "Parameter", width: 157.3, fill: INPUT_FILL, wrap: true },
+  { header: "Score", width: 10.2, center: true, wrap: true },
+  { header: "Rating", width: 10, fill: DERIVED_FILL, center: true, wrap: true },
+  { header: "Remarks", width: 23.3 },
+  { header: "Supervisor", width: 23.6, fill: INPUT_FILL },
+];
 
-  Object.entries(apiData).forEach(([unitKey, unitData]) => {
+const ALIASES = {
+  date: ["auditdate", "date", "startat", "createdat", "auditedat"],
+  department: ["department", "departmentname", "dept"],
+  unit: ["unit", "unitname"],
+  categ: ["categ", "category", "categoryname", "section", "group"],
+  pno: [
+    "p",
+    "pno",
+    "parameterno",
+    "parameternumber",
+    "number",
+    "no",
+    "order",
+    "sequence",
+    "qno",
+    "questionno",
+  ],
+  parameter: [
+    "parameter",
+    "question",
+    "questiontext",
+    "title",
+    "text",
+    "description",
+    "label",
+    "name",
+  ],
+  score: ["score", "answer", "value", "rating"],
+  remarks: ["remarks", "remark", "comment", "comments", "notes", "note"],
+  supervisor: ["supervisor", "supervisorname"],
+};
+
+const isObject = (value) =>
+  value !== null && typeof value === "object" && !Array.isArray(value);
+
+const normalize = (key) =>
+  String(key ?? "")
+    .toLowerCase()
+    .replace(/[^a-z0-9]/g, "");
+
+const pick = (item, aliases) => {
+  const sources = [
+    item,
+    item?.response,
+    item?.question,
+    item?.parameter,
+    item?.checklist,
+  ].filter(isObject);
+
+  for (const source of sources) {
+    const lookup = {};
+    Object.keys(source).forEach((key) => {
+      lookup[normalize(key)] = source[key];
+    });
+    for (const alias of aliases) {
+      const value = lookup[alias];
+      if (value !== undefined && value !== null && typeof value !== "object") {
+        return value;
+      }
+    }
+  }
+  return "";
+};
+
+const toScore = (value) => {
+  if (value === null || value === undefined || value === "") return "";
+  const number = Number(value);
+  return Number.isFinite(number) ? number : "";
+};
+
+const toDateParts = (value) => {
+  const parsed = value ? dayjs(value) : null;
+  if (!parsed?.isValid()) return null;
+  return new Date(Date.UTC(parsed.year(), parsed.month(), parsed.date()));
+};
+
+const getWeekNumber = (date) => {
+  const jan1 = Date.UTC(date.getUTCFullYear(), 0, 1);
+  const dayOfYear = Math.floor((date.getTime() - jan1) / 86400000);
+  const jan1Day = new Date(jan1).getUTCDay();
+  return Math.floor((dayOfYear + jan1Day) / 7) + 1;
+};
+
+const getRating = (score) => {
+  if (score === 1) return 50;
+  if (score === 2) return 75;
+  if (score === 3) return 100;
+  return "";
+};
+
+const buildRecord = (fields) => ({
+  date: toDateParts(fields.date),
+  department: fields.department ?? "",
+  unit: fields.unit ?? "",
+  categ: fields.categ ?? "",
+  pno: fields.pno ?? "",
+  parameter: fields.parameter ?? "",
+  score: toScore(fields.score),
+  remarks: fields.remarks ?? "",
+  supervisor: fields.supervisor ?? "",
+});
+
+const parseNested = (apiData) => {
+  const records = [];
+
+  Object.entries(apiData ?? {}).forEach(([unitKey, unitData]) => {
+    if (!isObject(unitData)) return;
     const unitName = unitKey.replace(/^Unit:\s*/i, "").trim();
-    const weekMap = unitData?.weeks ?? {};
+    const checklist = unitData?.checklists?.[0];
 
-    Object.values(weekMap).forEach((batches) => {
+    Object.values(unitData?.weeks ?? {}).forEach((batches) => {
       if (!Array.isArray(batches) || batches.length === 0) return;
 
       const latest = batches.reduce((a, b) =>
         b.batch_no > a.batch_no ? b : a,
       );
 
-      const score = latest?.score;
-      const startAt = latest?.start_at;
+      const department =
+        pick(latest, ALIASES.department) ||
+        pick(unitData, ALIASES.department) ||
+        pick(checklist, ALIASES.department);
+      const supervisor =
+        pick(latest, ALIASES.supervisor) ||
+        pick(unitData, ALIASES.supervisor) ||
+        pick(checklist, ALIASES.supervisor);
 
-      if (score == null || !startAt) return;
-
-      const d = dayjs(startAt);
-      if (!d.isValid()) return;
-
-      const year = d.year();
-      const monthIdx = d.month();
-
-      if (!pivot[year]) pivot[year] = {};
-      if (!pivot[year][unitName]) pivot[year][unitName] = {};
-      if (!pivot[year][unitName][monthIdx])
-        pivot[year][unitName][monthIdx] = [];
-
-      pivot[year][unitName][monthIdx].push(Number(score));
+      (latest?.responses ?? []).forEach((item) => {
+        records.push(
+          buildRecord({
+            date: latest?.start_at,
+            department: pick(item, ALIASES.department) || department,
+            unit: unitName,
+            categ: pick(item, ALIASES.categ),
+            pno: pick(item, ALIASES.pno),
+            parameter: pick(item, ALIASES.parameter),
+            score: pick(item, ALIASES.score),
+            remarks: pick(item, ALIASES.remarks),
+            supervisor: pick(item, ALIASES.supervisor) || supervisor,
+          }),
+        );
+      });
     });
   });
 
-  return pivot;
+  return records;
 };
 
-const avg = (arr) => {
-  if (!arr || arr.length === 0) return null;
-  return arr.reduce((a, b) => a + b, 0) / arr.length;
+const parseFlat = (list) =>
+  list.map((item) =>
+    buildRecord({
+      date: pick(item, ALIASES.date),
+      department: pick(item, ALIASES.department),
+      unit: pick(item, ALIASES.unit),
+      categ: pick(item, ALIASES.categ),
+      pno: pick(item, ALIASES.pno),
+      parameter: pick(item, ALIASES.parameter),
+      score: pick(item, ALIASES.score),
+      remarks: pick(item, ALIASES.remarks),
+      supervisor: pick(item, ALIASES.supervisor),
+    }),
+  );
+
+const parseRecords = (apiData) => {
+  const source = apiData?.data ?? apiData;
+  if (Array.isArray(source)) return parseFlat(source);
+  if (isObject(source)) return parseNested(source);
+  return [];
 };
 
-export const exportCobsToExcel = async (apiData, startDate, endDate) => {
-  const pivot = buildPivot(apiData);
-  const years = Object.keys(pivot).map(Number).sort();
+const side = { style: "thin" };
+
+export const exportCobsToExcel = async (
+  apiData,
+  startDate,
+  endDate,
+  fallbackData,
+) => {
+  const parsed = parseRecords(apiData);
+  const records = parsed.length ? parsed : parseRecords(fallbackData);
+
+  if (records.length === 0) return 0;
 
   const wb = new ExcelJS.Workbook();
   wb.creator = "COBS Monitoring System";
   wb.created = new Date();
 
-  const ws = wb.addWorksheet("COBS DB");
+  const ws = wb.addWorksheet(`DB ${dayjs(endDate).format("YYYY")}`);
 
-  ws.getColumn(1).width = 30;
-  MONTHS.forEach((_, i) => {
-    ws.getColumn(i + 2).width = 10;
+  COLUMNS.forEach((col, i) => {
+    ws.getColumn(i + 1).width = col.width;
   });
 
-  const thinBorder = {
-    top: { style: "thin", color: { argb: "FFD0D0D0" } },
-    left: { style: "thin", color: { argb: "FFD0D0D0" } },
-    bottom: { style: "thin", color: { argb: "FFD0D0D0" } },
-    right: { style: "thin", color: { argb: "FFD0D0D0" } },
-  };
-
-  const WHITE_BG = {
+  const white = {
     type: "pattern",
     pattern: "solid",
     fgColor: { argb: "FFFFFFFF" },
   };
-  const GRAY_BG = {
-    type: "pattern",
-    pattern: "solid",
-    fgColor: { argb: "FFF2F2F2" },
-  };
+  ws.getCell("A1").value = "COBS DATABASE - ILQA";
+  ["A1", "B1", "A2", "B2"].forEach((ref) => {
+    ws.getCell(ref).fill = white;
+    ws.getCell(ref).font = { ...FONT, bold: ref === "A1" };
+  });
+  ws.getRow(2).height = 1.5;
 
-  // ── Row 1: Title ──────────────────────────────────────────────────────────
-  ws.mergeCells(1, 1, 1, 14);
-  const titleCell = ws.getCell("A1");
-  titleCell.value = "Average of Rating     Column Labels  \u25BC";
-  titleCell.font = {
-    name: "Calibri",
-    bold: false,
-    size: 11,
-    color: { argb: "FF000000" },
-  };
-  titleCell.fill = WHITE_BG;
-  titleCell.alignment = { horizontal: "left", vertical: "middle" };
-  ws.getRow(1).height = 18;
-
-  // ── Row 2: Column headers ─────────────────────────────────────────────────
-  const headerRow = ws.addRow(["Row Labels  \u25BC", ...MONTHS]);
-  headerRow.height = 18;
-  headerRow.eachCell({ includeEmpty: true }, (cell, colNum) => {
-    cell.font = { name: "Calibri", bold: true, size: 11 };
-    cell.fill = WHITE_BG;
-    cell.border = thinBorder;
-    cell.alignment =
-      colNum === 1
-        ? { horizontal: "left", vertical: "middle" }
-        : { horizontal: "right", vertical: "middle" };
+  ws.addTable({
+    name: "COBS",
+    ref: `A${HEADER_ROW}`,
+    headerRow: true,
+    totalsRow: false,
+    style: { theme: "TableStyleMedium6", showRowStripes: true },
+    columns: COLUMNS.map((col) => ({ name: col.header, filterButton: true })),
+    rows: records.map(() => COLUMNS.map(() => "")),
   });
 
-  // ── Grand total accumulators ───────────────────────────────────────────────
-  const grandTotals = Array(12)
-    .fill(null)
-    .map(() => []);
-
-  // ── Data rows per year ────────────────────────────────────────────────────
-  years.forEach((year) => {
-    // Year group row — light gray, bold, with collapse indicator
-    const yearRow = ws.addRow([`\u229F${year}`]);
-    yearRow.height = 16;
-    for (let c = 1; c <= 13; c++) {
-      const cell = yearRow.getCell(c);
-      cell.fill = GRAY_BG;
-      cell.border = thinBorder;
-      if (c === 1) {
-        cell.font = { name: "Calibri", bold: true, size: 11 };
-        cell.alignment = { horizontal: "left", vertical: "middle" };
-      }
+  const headerRow = ws.getRow(HEADER_ROW);
+  headerRow.height = 59.4;
+  COLUMNS.forEach((col, i) => {
+    const cell = headerRow.getCell(i + 1);
+    cell.font = { ...FONT, bold: true, color: { argb: "FF000000" } };
+    cell.alignment = {
+      horizontal: "center",
+      vertical: "middle",
+      wrapText: Boolean(col.wrapHeader),
+    };
+    cell.border = {
+      top: side,
+      left: side,
+      right: side,
+    };
+    if (col.fill) {
+      cell.fill = {
+        type: "pattern",
+        pattern: "solid",
+        fgColor: { argb: col.fill },
+      };
     }
+  });
 
-    const unitNames = Object.keys(pivot[year]).sort();
-    const yearTotals = Array(12)
-      .fill(null)
-      .map(() => []);
+  records.forEach((record, idx) => {
+    const r = HEADER_ROW + 1 + idx;
+    const row = ws.getRow(r);
+    row.height = 19.8;
+    const date = record.date;
+    const hasDate = date instanceof Date;
 
-    unitNames.forEach((unitName) => {
-      const monthScores = pivot[year][unitName];
-      const rowValues = [unitName];
-
-      MONTHS.forEach((_, mIdx) => {
-        const scores = monthScores[mIdx];
-        const value = avg(scores);
-        rowValues.push(value);
-        if (value != null) {
-          yearTotals[mIdx].push(value);
-          grandTotals[mIdx].push(value);
-        }
-      });
-
-      const dataRow = ws.addRow(rowValues);
-      dataRow.height = 15;
-      dataRow.eachCell({ includeEmpty: true }, (cell, colNum) => {
-        cell.font = { name: "Calibri", size: 11 };
-        cell.fill = WHITE_BG;
-        cell.border = thinBorder;
-        if (colNum === 1) {
-          cell.alignment = {
-            horizontal: "left",
-            vertical: "middle",
-            indent: 2,
-          };
-        } else {
-          cell.alignment = { horizontal: "right", vertical: "middle" };
-          if (typeof cell.value === "number") {
-            cell.numFmt = "0.00";
+    const values = [
+      hasDate ? date : "",
+      hasDate ? { formula: `WEEKNUM(A${r})`, result: getWeekNumber(date) } : "",
+      hasDate
+        ? {
+            formula: `TEXT(A${r},"MMM")`,
+            result: MONTHS[date.getUTCMonth()],
           }
-        }
-      });
+        : "",
+      hasDate
+        ? {
+            formula: `CONCATENATE(YEAR(A${r}),"-",(MONTH(A${r})))`,
+            result: `${date.getUTCFullYear()}-${date.getUTCMonth() + 1}`,
+          }
+        : "",
+      hasDate
+        ? {
+            formula: `CONCATENATE(C${r},"wk",B${r})`,
+            result: `${MONTHS[date.getUTCMonth()]}wk${getWeekNumber(date)}`,
+          }
+        : "",
+      hasDate ? { formula: `B${r}`, result: getWeekNumber(date) } : "",
+      hasDate ? { formula: `YEAR(A${r})`, result: date.getUTCFullYear() } : "",
+      hasDate
+        ? {
+            formula: `ROUNDUP(MONTH(A${r})/3,0)`,
+            result: Math.ceil((date.getUTCMonth() + 1) / 3),
+          }
+        : "",
+      record.department,
+      record.unit,
+      record.categ,
+      record.pno,
+      record.parameter,
+      record.score,
+      {
+        formula: `IF(N${r}=1,50,IF(N${r}=2,75,IF(N${r}=3,100,"")))`,
+        result: getRating(record.score),
+      },
+      record.remarks,
+      record.supervisor,
+    ];
+
+    COLUMNS.forEach((col, i) => {
+      const cell = row.getCell(i + 1);
+      cell.value = values[i];
+      cell.font = FONT;
+      cell.alignment = {
+        horizontal: col.center ? "center" : undefined,
+        vertical: "middle",
+        wrapText: Boolean(col.wrap),
+      };
+      if (i === 0 && hasDate) cell.numFmt = "mm-dd-yy";
     });
   });
 
-  // ── Grand Total row ───────────────────────────────────────────────────────
-  const grandTotalValues = [
-    "Grand Total",
-    ...grandTotals.map((arr) => avg(arr)),
-  ];
-  const grandTotalRow = ws.addRow(grandTotalValues);
-  grandTotalRow.height = 17;
-  grandTotalRow.eachCell({ includeEmpty: true }, (cell, colNum) => {
-    cell.font = { name: "Calibri", bold: true, size: 11 };
-    cell.fill = GRAY_BG;
-    cell.border = thinBorder;
-    if (colNum === 1) {
-      cell.alignment = { horizontal: "left", vertical: "middle" };
-    } else {
-      cell.alignment = { horizontal: "right", vertical: "middle" };
-      if (typeof cell.value === "number") {
-        cell.numFmt = "0.00";
-      }
-    }
-  });
-
-  ws.views = [{ state: "frozen", ySplit: 2 }];
+  ws.views = [{ state: "frozen", ySplit: HEADER_ROW, zoomScale: 70 }];
 
   const buffer = await wb.xlsx.writeBuffer();
   const blob = new Blob([buffer], {
@@ -223,4 +369,6 @@ export const exportCobsToExcel = async (apiData, startDate, endDate) => {
   const from = dayjs(startDate).format("MMDDYYYY");
   const to = dayjs(endDate).format("MMDDYYYY");
   saveAs(blob, `cobs_monitoring_${from}_${to}.xlsx`);
+
+  return records.length;
 };

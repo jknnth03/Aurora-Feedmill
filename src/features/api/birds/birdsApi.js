@@ -11,6 +11,39 @@ const birdsApi = apiSlice.injectEndpoints({
       providesTags: ["Birds"],
     }),
 
+    getReturnedBirds: builder.query({
+      query: (params = {}) => ({
+        url: "/api/responses/returned",
+        params,
+      }),
+      providesTags: ["Birds"],
+    }),
+
+    getBirdsSummaryReport: builder.query({
+      query: (params = {}) => ({
+        url: "/api/responses/summary",
+        params: { section: "birds", ...params },
+      }),
+      providesTags: ["Birds"],
+    }),
+
+    getBirdsReport: builder.query({
+      query: (params = {}) => ({
+        url: "/api/reports/birds",
+        params,
+      }),
+      providesTags: ["Birds"],
+    }),
+
+    exportBirdsReport: builder.query({
+      query: (params = {}) => ({
+        url: "/api/reports/birds/export",
+        params,
+        responseHandler: (response) => response.blob(),
+      }),
+      keepUnusedDataFor: 0,
+    }),
+
     createBird: builder.mutation({
       query: (body) => ({
         url: "/api/responses",
@@ -40,6 +73,11 @@ const birdsApi = apiSlice.injectEndpoints({
 
 export const {
   useGetBirdsQuery,
+  useGetReturnedBirdsQuery,
+  useGetBirdsSummaryReportQuery,
+  useGetBirdsReportQuery,
+  useLazyGetBirdsReportQuery,
+  useLazyExportBirdsReportQuery,
   useCreateBirdMutation,
   useGetBirdsQuestionnaireTemplateQuery,
   useEvaluateBirdResponseMutation,

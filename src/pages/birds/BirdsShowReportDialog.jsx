@@ -15,6 +15,11 @@ const getInfestationColor = (level) => {
   return "#a07858";
 };
 
+const getStepAssignee = (entry, type, index = 0) => {
+  const steps = (entry?.steps ?? []).filter((s) => s.type === type);
+  return steps[index]?.assignees?.[0] ?? null;
+};
+
 const BirdsShowReportDialog = ({ open, onClose, reportData, onRefetch }) => {
   const [frozenData, setFrozenData] = useState(null);
 
@@ -51,12 +56,45 @@ const BirdsShowReportDialog = ({ open, onClose, reportData, onRefetch }) => {
       )
     : [];
 
+  const evaluateAssignee = getStepAssignee(data, "evaluate");
+  const reviewerAssignee = getStepAssignee(data, "approve", 0);
+  const noterAssignee = getStepAssignee(data, "approve", 1);
+
+  const signatory1 =
+    data.signatory_1 ??
+    (evaluateAssignee
+      ? {
+          name: evaluateAssignee.name,
+          evaluate_image: evaluateAssignee.signature_image,
+        }
+      : null);
+
+  const signatory2 =
+    data.signatory_2 ??
+    (reviewerAssignee
+      ? {
+          name: reviewerAssignee.name,
+          approve_image: reviewerAssignee.signature_image,
+        }
+      : null);
+
+  const signatory3 =
+    data.signatory_3 ??
+    (noterAssignee
+      ? {
+          name: noterAssignee.name,
+          assess_image: noterAssignee.signature_image,
+        }
+      : null);
+
   const preparedName = data.user ?? null;
   const preparedSignature = data.user_signatory ?? null;
-  const signatory2 = data.signatory_2 ?? null;
-  const signatory3 = data.signatory_3 ?? null;
 
-  const hasSignatories = preparedSignature || signatory2 || signatory3;
+  const acknowledgedImage = signatory1?.evaluate_image ?? null;
+  const acknowledgedName = signatory1?.name ?? data.evaluator ?? null;
+
+  const hasSignatories =
+    preparedSignature || acknowledgedImage || signatory2 || signatory3;
 
   const infestationSummary = responses.reduce((acc, r) => {
     const level = r.response?.infestation_level;
@@ -175,17 +213,6 @@ const BirdsShowReportDialog = ({ open, onClose, reportData, onRefetch }) => {
           </div>
 
           <div className="birds-sr__section-card">
-            <p className="birds-sr__section-label">Notes</p>
-            <div className="birds-sr__section-body">
-              {data.notes ? (
-                <p className="birds-sr__section-text">{data.notes}</p>
-              ) : (
-                <span className="birds-sr__empty">—</span>
-              )}
-            </div>
-          </div>
-
-          <div className="birds-sr__section-card">
             <p className="birds-sr__section-label">Inspection Results</p>
             <div className="birds-sr__section-body birds-sr__section-body--no-pad">
               {responses.length === 0 ? (
@@ -283,14 +310,33 @@ const BirdsShowReportDialog = ({ open, onClose, reportData, onRefetch }) => {
                 )}
               </div>
             )}
+            {acknowledgedImage && (
+              <div className="birds-sr__signatory-item">
+                <span className="birds-sr__signatory-label">
+                  Acknowledged by:
+                </span>
+                <div className="birds-sr__signatory-img-box">
+                  <img
+                    src={acknowledgedImage}
+                    alt="acknowledged-by"
+                    className="birds-sr__signatory-img"
+                  />
+                </div>
+                {acknowledgedName && (
+                  <span className="birds-sr__signatory-name">
+                    {acknowledgedName}
+                  </span>
+                )}
+              </div>
+            )}
             {signatory2 && (
               <div className="birds-sr__signatory-item">
-                <span className="birds-sr__signatory-label">Noted by:</span>
+                <span className="birds-sr__signatory-label">Reviewed by:</span>
                 {signatory2.approve_image ? (
                   <div className="birds-sr__signatory-img-box">
                     <img
                       src={signatory2.approve_image}
-                      alt="noted-by"
+                      alt="reviewed-by"
                       className="birds-sr__signatory-img"
                     />
                   </div>
@@ -306,12 +352,12 @@ const BirdsShowReportDialog = ({ open, onClose, reportData, onRefetch }) => {
             )}
             {signatory3 && (
               <div className="birds-sr__signatory-item">
-                <span className="birds-sr__signatory-label">Reviewed by:</span>
+                <span className="birds-sr__signatory-label">Noted by:</span>
                 {signatory3.assess_image ? (
                   <div className="birds-sr__signatory-img-box">
                     <img
                       src={signatory3.assess_image}
-                      alt="reviewed-by"
+                      alt="noted-by"
                       className="birds-sr__signatory-img"
                     />
                   </div>

@@ -4,12 +4,17 @@ import ChevronLeftIcon from "@mui/icons-material/ChevronLeft";
 import ChevronRightIcon from "@mui/icons-material/ChevronRight";
 import FileDownloadIcon from "@mui/icons-material/FileDownload";
 import IconButton from "@mui/material/IconButton";
+import Tooltip from "@mui/material/Tooltip";
 import { useRememberQueryParams } from "../../hooks/useRememberQueryParams";
 import useDebounce from "../../hooks/useDebounce";
 import PageContainer from "../../reusable-components/page-container/PageContainer";
 import UniversalTable from "../../reusable-components/universal-table/UniversalTable";
 import TablePagination from "../../reusable-components/table-pagination/TablePagination";
-import { useGetPestResponsesQuery } from "../../features/api/pests/pestApi";
+import {
+  useGetPestResponsesQuery,
+  useGetReturnedPestsQuery,
+  useLazyGetPestsReportQuery,
+} from "../../features/api/pests/pestApi";
 import {
   getChipBg,
   getChipTextColor,
@@ -23,6 +28,7 @@ const COLUMNS = [
   { key: "checklist_name", label: "Checklist Name", sortable: false },
   { key: "week", label: "Completed", sortable: false },
   { key: "status", label: "Status", sortable: false },
+  { key: "remarks", label: "Remarks", sortable: false },
 ];
 
 const STATUS_CHIP_MAP = {
@@ -41,10 +47,6 @@ const STATUS_CHIP_MAP = {
 const getLatestEntry = (entries) =>
   entries.reduce((a, b) => (b.batch_no > a.batch_no ? b : a));
 
-// A period only counts as done once the batch status itself says so.
-// NOTE: is_completed only means the checklist was submitted (not draft) —
-// it does NOT mean it was already acknowledged/approved, so it must not be
-// used here, otherwise "For Approval" periods get counted as completed.
 const isPeriodDone = (batch) => {
   const status = batch?.status?.toLowerCase() ?? "";
   return status === "completed" || status === "done" || status === "approved";
@@ -89,7 +91,39 @@ const isChecklistNotYetCreated = (checklistData, currentMonth) => {
   return createdMonth.startOf("month").isAfter(currentMonth.startOf("month"));
 };
 
-const flattenPestData = (rawData, currentMonth) => {
+const buildReturnedMap = (rawReturned) => {
+  const list = Array.isArray(rawReturned)
+    ? rawReturned
+    : Array.isArray(rawReturned?.data)
+      ? rawReturned.data
+      : [];
+
+  const map = {};
+  list.forEach((item) => {
+    map[`${item?.checklist_id}-${item?.batch_no}`] = item;
+  });
+  return map;
+};
+
+const isActiveRejection = (batch, periodEntries = []) => {
+  const status = batch?.status?.toLowerCase() ?? "";
+  if (status === "done" || status === "approved" || status === "completed")
+    return false;
+
+  const hasNewerBatch = periodEntries.some(
+    (e) => Number(e?.batch_no) > Number(batch?.batch_no),
+  );
+  if (hasNewerBatch) return false;
+
+  const events = Array.isArray(batch?.events) ? [...batch.events] : [];
+  if (events.length > 0) {
+    events.sort((a, b) => new Date(a?.at ?? 0) - new Date(b?.at ?? 0));
+    if (events[events.length - 1]?.type === "resubmitted") return false;
+  }
+  return true;
+};
+
+const flattenPestData = (rawData, currentMonth, returnedMap = {}) => {
   if (!rawData) return [];
   const rows = [];
   Object.entries(rawData).forEach(([checklistKey, checklistData]) => {
@@ -106,17 +140,40 @@ const flattenPestData = (rawData, currentMonth) => {
     const notYetCreated = isChecklistNotYetCreated(checklistData, currentMonth);
 
     let derivedStatus = getDerivedPestTableStatus(periodMap);
+    let remarks = "—";
     let isLocked = false;
 
     if (notYetCreated) {
       derivedStatus = "Checklist Not Yet Created";
       isLocked = true;
+    } else {
+      let rejectedBatch = null;
+      Object.values(periodMap).forEach((entries) => {
+        if (rejectedBatch || !Array.isArray(entries)) return;
+        for (const b of entries) {
+          const item =
+            returnedMap[
+              `${b?.checklist_id ?? checklistData?.id}-${b?.batch_no}`
+            ];
+          if (item && isActiveRejection(b, entries)) {
+            rejectedBatch = item;
+            break;
+          }
+        }
+      });
+
+      if (rejectedBatch) {
+        derivedStatus = rejectedBatch.status ?? "Rejected";
+        const reason = rejectedBatch.rejection?.reason;
+        remarks = reason && String(reason).trim() ? reason : "—";
+      }
     }
 
     rows.push({
       checklist_name: checklistData?.checklist_name ?? "—",
       week: `${completedPeriods}/2`,
       status: derivedStatus,
+      remarks,
       _raw: latestBatch,
       _unitKey: checklistKey,
       _unitData: checklistData,
@@ -143,6 +200,26 @@ const StatusChip = ({ value }) => {
   );
 };
 
+const RemarksCell = ({ value }) => {
+  if (!value || value === "—") return <span className="cobs__dash">—</span>;
+
+  return (
+    <Tooltip title={value} placement="top">
+      <span
+        style={{
+          display: "inline-block",
+          maxWidth: 220,
+          overflow: "hidden",
+          textOverflow: "ellipsis",
+          whiteSpace: "nowrap",
+          verticalAlign: "bottom",
+        }}>
+        {value}
+      </span>
+    </Tooltip>
+  );
+};
+
 const PestPage = () => {
   const [page, setPage] = useState(1);
   const [rowsPerPage, setRowsPerPage] = useState(10);
@@ -165,9 +242,21 @@ const PestPage = () => {
     { refetchOnMountOrArgChange: true },
   );
 
+  const {
+    data: returnedData,
+    isFetching: isFetchingReturned,
+    refetch: refetchReturned,
+  } = useGetReturnedPestsQuery(undefined, {
+    refetchOnMountOrArgChange: true,
+  });
+
+  const [triggerReport] = useLazyGetPestsReportQuery();
+
   const is404 = error?.status === 404;
-  const tableData = flattenPestData(data, currentMonth);
+  const returnedMap = buildReturnedMap(returnedData);
+  const tableData = flattenPestData(data, currentMonth, returnedMap);
   const total = tableData.length;
+  const isLoading = isFetching || isFetchingReturned;
   const paginatedData = tableData.slice(
     (page - 1) * rowsPerPage,
     page * rowsPerPage,
@@ -188,19 +277,35 @@ const PestPage = () => {
   const handlePrevMonth = () => setCurrentMonth((m) => m.subtract(1, "month"));
   const handleNextMonth = () => setCurrentMonth((m) => m.add(1, "month"));
 
+  const handleRefetchAll = () => {
+    refetch();
+    refetchReturned();
+  };
+
   const handleRowClick = (row) => {
     if (row._isLocked) return;
     setSelectedUnitKey(row._unitKey);
+    refetchReturned();
   };
 
   const handleExport = async () => {
     if (isExporting || !data) return;
     setIsExporting(true);
     try {
+      let report = null;
+      try {
+        report = await triggerReport({
+          month: currentMonth.format("MM"),
+          year: currentMonth.format("YYYY"),
+        }).unwrap();
+      } catch (reportErr) {
+        console.error("[Pest] report fetch ERROR", reportErr);
+      }
       const exported = await exportPestToExcel(
-        data,
+        report,
         currentMonth.startOf("month").format("YYYY-MM-DD"),
         currentMonth.endOf("month").format("YYYY-MM-DD"),
+        data,
       );
       if (!exported) {
         window.__snackbar__?.enqueueSnackbar(
@@ -218,16 +323,20 @@ const PestPage = () => {
     }
   };
 
-  const columnsWithRender = COLUMNS.map((col) =>
-    col.key === "status"
-      ? { ...col, render: (val) => <StatusChip value={val} /> }
-      : col,
-  );
+  const columnsWithRender = COLUMNS.map((col) => {
+    if (col.key === "status") {
+      return { ...col, render: (val) => <StatusChip value={val} /> };
+    }
+    if (col.key === "remarks") {
+      return { ...col, render: (val) => <RemarksCell value={val} /> };
+    }
+    return col;
+  });
 
   return (
     <>
       <PageContainer
-        isEmpty={!isFetching && (tableData.length === 0 || is404)}
+        isEmpty={!isLoading && (tableData.length === 0 || is404)}
         actions={
           <div className="pest__actions">
             <div className="pest__filters">
@@ -273,7 +382,7 @@ const PestPage = () => {
         <UniversalTable
           columns={columnsWithRender}
           data={paginatedData}
-          isLoading={isFetching}
+          isLoading={isLoading}
           sortBy={sortBy}
           sortOrder={sortOrder}
           onSort={handleSort}
@@ -289,7 +398,8 @@ const PestPage = () => {
         year={Number(currentMonth.format("YYYY"))}
         onClose={() => setSelectedUnitKey(null)}
         isFetching={isFetching}
-        onRefetch={refetch}
+        onRefetch={handleRefetchAll}
+        returnedMap={returnedMap}
       />
     </>
   );

@@ -18,6 +18,11 @@ const getGrade = (percent) => {
   return { label: "Critical", color: "#1a237e" };
 };
 
+const getStepAssignee = (entry, type, index = 0) => {
+  const steps = (entry?.steps ?? []).filter((s) => s.type === type);
+  return steps[index]?.assignees?.[0] ?? null;
+};
+
 const PestShowReportDialog = ({ open, onClose, reportData, onRefetch }) => {
   const [frozenData, setFrozenData] = useState(null);
   const [downloadType, setDownloadType] = useState("PDF");
@@ -63,11 +68,45 @@ const PestShowReportDialog = ({ open, onClose, reportData, onRefetch }) => {
       )
     : [];
 
+  const evaluateAssignee = getStepAssignee(data, "evaluate");
+  const reviewerAssignee = getStepAssignee(data, "approve", 0);
+  const noterAssignee = getStepAssignee(data, "approve", 1);
+
+  const signatory1 =
+    data.signatory_1 ??
+    (evaluateAssignee
+      ? {
+          name: evaluateAssignee.name,
+          evaluate_image: evaluateAssignee.signature_image,
+        }
+      : null);
+
+  const signatory2 =
+    data.signatory_2 ??
+    (reviewerAssignee
+      ? {
+          name: reviewerAssignee.name,
+          approve_image: reviewerAssignee.signature_image,
+        }
+      : null);
+
+  const signatory3 =
+    data.signatory_3 ??
+    (noterAssignee
+      ? {
+          name: noterAssignee.name,
+          assess_image: noterAssignee.signature_image,
+        }
+      : null);
+
   const preparedName = data.user ?? null;
   const preparedSignature = data.user_signatory ?? null;
-  const signatory2 = data.signatory_2 ?? null;
 
-  const hasSignatories = preparedSignature || signatory2;
+  const acknowledgedImage = signatory1?.evaluate_image ?? null;
+  const acknowledgedName = signatory1?.name ?? data.evaluator ?? null;
+
+  const hasSignatories =
+    preparedSignature || acknowledgedImage || signatory2 || signatory3;
 
   const allPestNames = [
     ...new Set(
@@ -296,16 +335,33 @@ const PestShowReportDialog = ({ open, onClose, reportData, onRefetch }) => {
                 )}
               </div>
             )}
-            {signatory2 && (
+            {acknowledgedImage && (
               <div className="pest-sr__signatory-item">
                 <span className="pest-sr__signatory-label">
-                  Noted & Checked by:
+                  Acknowledged by:
                 </span>
+                <div className="pest-sr__signatory-img-box">
+                  <img
+                    src={acknowledgedImage}
+                    alt="acknowledged-by"
+                    className="pest-sr__signatory-img"
+                  />
+                </div>
+                {acknowledgedName && (
+                  <span className="pest-sr__signatory-name">
+                    {acknowledgedName}
+                  </span>
+                )}
+              </div>
+            )}
+            {signatory2 && (
+              <div className="pest-sr__signatory-item">
+                <span className="pest-sr__signatory-label">Reviewed by:</span>
                 {signatory2.approve_image ? (
                   <div className="pest-sr__signatory-img-box">
                     <img
                       src={signatory2.approve_image}
-                      alt="noted-and-checked-by"
+                      alt="reviewed-by"
                       className="pest-sr__signatory-img"
                     />
                   </div>
@@ -315,6 +371,27 @@ const PestShowReportDialog = ({ open, onClose, reportData, onRefetch }) => {
                 {signatory2.name && (
                   <span className="pest-sr__signatory-name">
                     {signatory2.name}
+                  </span>
+                )}
+              </div>
+            )}
+            {signatory3 && (
+              <div className="pest-sr__signatory-item">
+                <span className="pest-sr__signatory-label">Noted by:</span>
+                {signatory3.assess_image ? (
+                  <div className="pest-sr__signatory-img-box">
+                    <img
+                      src={signatory3.assess_image}
+                      alt="noted-by"
+                      className="pest-sr__signatory-img"
+                    />
+                  </div>
+                ) : (
+                  <div className="pest-sr__signatory-img-box pest-sr__signatory-img-box--empty" />
+                )}
+                {signatory3.name && (
+                  <span className="pest-sr__signatory-name">
+                    {signatory3.name}
                   </span>
                 )}
               </div>

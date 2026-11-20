@@ -2,6 +2,9 @@
 
 .cobs-cm {
   &__paper {
+    width: fit-content !important;
+    min-width: min(900px, calc(100vw - 64px)) !important;
+    max-width: calc(100vw - 64px) !important;
     border-radius: 12px !important;
     font-family: "Poppins", sans-serif;
     overflow: hidden;
@@ -167,6 +170,15 @@
         color: rgba(255, 255, 255, 0.5);
       }
     }
+  }
+
+  &__remarks-text {
+    display: inline-block;
+    max-width: 260px;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+    vertical-align: bottom;
   }
 
   &__dash {

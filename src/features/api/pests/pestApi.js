@@ -11,6 +11,14 @@ const pestApi = apiSlice.injectEndpoints({
       providesTags: ["Pest"],
     }),
 
+    getReturnedPests: builder.query({
+      query: (params = {}) => ({
+        url: "/api/responses/returned",
+        params: { section: "pests", ...params },
+      }),
+      providesTags: ["Pest"],
+    }),
+
     storePestResponse: builder.mutation({
       query: (body) => ({
         url: "/api/responses",
@@ -35,6 +43,23 @@ const pestApi = apiSlice.injectEndpoints({
       providesTags: ["Pest"],
     }),
 
+    getPestsReport: builder.query({
+      query: (params = {}) => ({
+        url: "/api/reports/pests",
+        params,
+      }),
+      providesTags: ["Pest"],
+    }),
+
+    exportPestsReport: builder.query({
+      query: (params = {}) => ({
+        url: "/api/reports/pests/export",
+        params,
+        responseHandler: (response) => response.blob(),
+      }),
+      keepUnusedDataFor: 0,
+    }),
+
     mergePest: builder.mutation({
       query: ({ month, year }) => ({
         url: "/api/responses/merge",
@@ -48,8 +73,12 @@ const pestApi = apiSlice.injectEndpoints({
 
 export const {
   useGetPestResponsesQuery,
+  useGetReturnedPestsQuery,
   useStorePestResponseMutation,
   useGetPestQuestionnaireQuery,
   useGetPestSummaryReportQuery,
+  useGetPestsReportQuery,
+  useLazyGetPestsReportQuery,
+  useLazyExportPestsReportQuery,
   useMergePestMutation,
 } = pestApi;

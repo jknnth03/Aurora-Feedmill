@@ -57,6 +57,7 @@ const STATUS_CHIP_MAP = {
   pending: "chip-pending",
   "on progress": "chip-draft",
   "saved as draft": "chip-draft",
+  rejected: "chip-rejected",
 };
 
 const isDraftEntry = (entry) => {
@@ -77,7 +78,16 @@ const isSkippedWeek = (entries) => {
   return isSkippedEntry(getLatestEntry(entries));
 };
 
-const getDisplayStatus = (entries) => {
+const getRejection = (entries, returnedMap, unitDataId) => {
+  if (!Array.isArray(entries) || entries.length === 0) return null;
+  const latest = getLatestEntry(entries);
+  if (!latest) return null;
+  const key = `${latest.unit_id ?? unitDataId}-${latest.batch_no}`;
+  return returnedMap?.[key] ?? null;
+};
+
+const getDisplayStatus = (entries, rejection) => {
+  if (rejection) return rejection.status ?? "Rejected";
   if (isSkippedWeek(entries)) return "Skipped";
   return getWeekStatus(entries);
 };
@@ -202,8 +212,21 @@ const StatusChip = ({ status }) => {
   );
 };
 
-const RemarksCell = ({ entries }) => {
+const SkipRemarksCell = ({ entries }) => {
   const text = getRemarks(entries);
+
+  if (text === "—") return <span className="cobs-cm__dash">—</span>;
+  return (
+    <Tooltip title={text} placement="top">
+      <span className="cobs-cm__remarks-text">{text}</span>
+    </Tooltip>
+  );
+};
+
+const RejectionRemarksCell = ({ rejection }) => {
+  const reason = rejection?.rejection?.reason;
+  const text = reason && String(reason).trim() ? reason : "—";
+
   if (text === "—") return <span className="cobs-cm__dash">—</span>;
   return (
     <Tooltip title={text} placement="top">
@@ -223,11 +246,13 @@ const RowActionMenu = ({
   canMergeRow,
   mergeTargetLabel,
   mergeSourceBatchNo,
+  rejection,
   onStartChecking,
   onContinueChecking,
   onShowReport,
   onShowChecklist,
   onUpdateChecklist,
+  onEditChecklist,
   onMerge,
 }) => {
   const [anchor, setAnchor] = useState(null);
@@ -241,6 +266,8 @@ const RowActionMenu = ({
     statusLower === "for acknowledgement" || statusLower === "done";
   const canUpdateAttachment = statusLower === "for acknowledgement";
   const isDraft = latest ? isDraftEntry(latest) : false;
+
+  const canEdit = statusLower !== "done";
 
   const hasEntries = Array.isArray(entries) && entries.length > 0;
   const canAct = (hasEntries || isPreviousWeekDone) && !isMerged && !isSkipped;
@@ -275,6 +302,26 @@ const RowActionMenu = ({
         slotProps={{ paper: { className: "cobs-cm__menu-paper" } }}>
         {isForAcknowledgement
           ? [
+              canEdit && (
+                <MenuItem
+                  key="edit"
+                  className="cobs-cm__menu-item"
+                  onClick={() => {
+                    close();
+                    onEditChecklist?.({
+                      week,
+                      unitName,
+                      unitId: resolvedUnitId,
+                      approverId: resolvedApproverId,
+                      checklistId: resolvedChecklistId,
+                      batchEntry: latest,
+                      rejection,
+                    });
+                  }}>
+                  <EditIcon className="cobs-cm__menu-icon" />
+                  Edit
+                </MenuItem>
+              ),
               <MenuItem
                 key="report"
                 className="cobs-cm__menu-item"
@@ -403,12 +450,14 @@ const COBSModal = ({
   onClose,
   isFetching,
   onRefetch,
+  returnedMap = {},
 }) => {
   const [startCheckingData, setStartCheckingData] = useState(null);
   const [continueCheckingData, setContinueCheckingData] = useState(null);
   const [showReportData, setShowReportData] = useState(null);
   const [showChecklistData, setShowChecklistData] = useState(null);
   const [updateChecklistData, setUpdateChecklistData] = useState(null);
+  const [editChecklistData, setEditChecklistData] = useState(null);
   const [mergeData, setMergeData] = useState(null);
   const [timelineData, setTimelineData] = useState(null);
 
@@ -427,9 +476,6 @@ const COBSModal = ({
   const fallbackApproverId =
     allBatches.find((b) => b?.approver_id != null)?.approver_id ?? null;
 
-  // The dialogs store a snapshot of the batch entry taken at click time.
-  // To avoid showing stale data after a refetch, look the batch up again in
-  // the live weekMap by batch_no (falls back to the snapshot if not found).
   const getLiveEntry = (data) => {
     const snapshot = data?.batchEntry ?? null;
     if (!snapshot) return null;
@@ -461,8 +507,7 @@ const COBSModal = ({
       <Dialog
         open={open}
         onClose={onClose}
-        maxWidth="md"
-        fullWidth
+        maxWidth={false}
         className="cobs-cm"
         slotProps={{
           paper: { className: "cobs-cm__paper" },
@@ -483,7 +528,12 @@ const COBSModal = ({
                 <th className="cobs-cm__th cobs-cm__th--doneon">Done On</th>
                 <th className="cobs-cm__th cobs-cm__th--timeline">Timeline</th>
                 <th className="cobs-cm__th cobs-cm__th--status">Status</th>
-                <th className="cobs-cm__th cobs-cm__th--remarks">Remarks</th>
+                <th className="cobs-cm__th cobs-cm__th--remarks cobs-cm__th--skip-remarks">
+                  Skip Remarks
+                </th>
+                <th className="cobs-cm__th cobs-cm__th--remarks cobs-cm__th--rejection-remarks">
+                  Rejection Remarks
+                </th>
                 <th className="cobs-cm__th cobs-cm__th--actions">Actions</th>
               </tr>
             </thead>
@@ -491,7 +541,7 @@ const COBSModal = ({
               {isFetching
                 ? weekLabels.map((lbl) => (
                     <tr key={lbl} className="cobs-cm__tr">
-                      {Array.from({ length: 8 }).map((_, i) => (
+                      {Array.from({ length: 9 }).map((_, i) => (
                         <td key={i} className="cobs-cm__td">
                           <Skeleton variant="text" width="70%" height={20} />
                         </td>
@@ -508,6 +558,11 @@ const COBSModal = ({
                     const mergeSourceBatchNo = previousEntries
                       ? getLatestEntry(previousEntries)?.batch_no
                       : null;
+                    const rejection = getRejection(
+                      entries,
+                      returnedMap,
+                      unitDataId,
+                    );
                     return (
                       <tr key={week} className="cobs-cm__tr">
                         <td className="cobs-cm__td cobs-cm__td--unit">
@@ -528,10 +583,15 @@ const COBSModal = ({
                           />
                         </td>
                         <td className="cobs-cm__td">
-                          <StatusChip status={getDisplayStatus(entries)} />
+                          <StatusChip
+                            status={getDisplayStatus(entries, rejection)}
+                          />
                         </td>
-                        <td className="cobs-cm__td cobs-cm__td--remarks">
-                          <RemarksCell entries={entries} />
+                        <td className="cobs-cm__td cobs-cm__td--remarks cobs-cm__td--skip-remarks">
+                          <SkipRemarksCell entries={entries} />
+                        </td>
+                        <td className="cobs-cm__td cobs-cm__td--remarks cobs-cm__td--rejection-remarks">
+                          <RejectionRemarksCell rejection={rejection} />
                         </td>
                         <td className="cobs-cm__td cobs-cm__td--actions">
                           <RowActionMenu
@@ -545,11 +605,13 @@ const COBSModal = ({
                             canMergeRow={Boolean(prevWeekLabel)}
                             mergeTargetLabel={prevWeekLabel}
                             mergeSourceBatchNo={mergeSourceBatchNo}
+                            rejection={rejection}
                             onStartChecking={setStartCheckingData}
                             onContinueChecking={setContinueCheckingData}
                             onShowReport={setShowReportData}
                             onShowChecklist={setShowChecklistData}
                             onUpdateChecklist={setUpdateChecklistData}
+                            onEditChecklist={setEditChecklistData}
                             onMerge={(batchNo) =>
                               setMergeData({
                                 week,
@@ -602,6 +664,25 @@ const COBSModal = ({
         year={year}
         continueMode
         batchEntry={getLiveEntry(continueCheckingData)}
+      />
+
+      <COBSStartCheckingDialog
+        open={Boolean(editChecklistData)}
+        onClose={() => setEditChecklistData(null)}
+        onSuccess={() => {
+          setEditChecklistData(null);
+          onRefetch?.();
+        }}
+        unitName={editChecklistData?.unitName}
+        week={editChecklistData?.week}
+        unitId={editChecklistData?.unitId}
+        approverId={editChecklistData?.approverId}
+        checklistId={editChecklistData?.checklistId}
+        month={month}
+        year={year}
+        editMode
+        rejection={editChecklistData?.rejection}
+        batchEntry={getLiveEntry(editChecklistData)}
       />
 
       <COBSStartCheckingDialog

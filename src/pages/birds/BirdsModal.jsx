@@ -53,6 +53,7 @@ const MONTHS = [
 const STATUS_CHIP_MAP = {
   done: "chip-done",
   "for acknowledgement": "chip-for-approval",
+  "for acknowledge": "chip-for-approval",
   "for approval": "chip-for-approval",
   "on going": "chip-on-going",
   pending: "chip-pending",
@@ -61,9 +62,72 @@ const STATUS_CHIP_MAP = {
   "saved as draft": "chip-draft",
 };
 
+// Display-only label overrides (logic still uses the raw status)
+const STATUS_LABEL_MAP = {
+  "for approval": "For Acknowledge",
+  "for acknowledgement": "For Acknowledge",
+};
+
+const getStatusLabel = (status) =>
+  STATUS_LABEL_MAP[status?.toLowerCase()] ?? status;
+
 const isDraftEntry = (entry) => {
   if (!entry) return false;
   return entry.is_completed === 0 || entry.is_completed === false;
+};
+
+// A batch listed in /returned only counts as rejected while it is still
+// waiting for the fix. It is NOT rejected anymore when:
+//  - it is already done/approved/completed,
+//  - a newer batch (higher batch_no) exists in the same period, or
+//  - its latest event is "resubmitted".
+// `periodEntries` = all batches of the period this batch belongs to.
+// Same helper is used in Birds.jsx.
+const isActiveRejection = (batch, periodEntries = []) => {
+  const status = batch?.status?.toLowerCase() ?? "";
+  if (status === "done" || status === "approved" || status === "completed")
+    return false;
+
+  const hasNewerBatch = periodEntries.some(
+    (e) => Number(e?.batch_no) > Number(batch?.batch_no),
+  );
+  if (hasNewerBatch) return false;
+
+  const events = Array.isArray(batch?.events) ? [...batch.events] : [];
+  if (events.length > 0) {
+    events.sort((a, b) => new Date(a?.at ?? 0) - new Date(b?.at ?? 0));
+    if (events[events.length - 1]?.type === "resubmitted") return false;
+  }
+  return true;
+};
+
+// Looks for an active rejected batch among the entries of a period in the
+// returned list from GET /api/responses/returned.
+// Key format: `${checklist_id}-${batch_no}` (same as buildReturnedMap in
+// Birds.jsx). The latest entry is checked first. Rejections that were
+// superseded by a newer batch, resubmitted or done are skipped
+// (see isActiveRejection).
+// Returns { rejection, entry } (entry = the matching batch) or null.
+const getRejectionMatch = (entries, returnedMap, checklistId) => {
+  if (!Array.isArray(entries) || entries.length === 0) return null;
+
+  const latest = getLatestEntry(entries);
+  const ordered = latest
+    ? [latest, ...entries.filter((e) => e !== latest)]
+    : entries;
+
+  for (const entry of ordered) {
+    const key = `${entry?.checklist_id ?? checklistId}-${entry?.batch_no}`;
+    const rejection = returnedMap?.[key];
+    if (rejection && isActiveRejection(entry, entries))
+      return { rejection, entry };
+  }
+  return null;
+};
+
+const getDisplayStatus = (entries, rejection) => {
+  if (rejection) return rejection.status ?? "Rejected";
+  return getWeekStatus(entries, SECTION);
 };
 
 const hasAcknowledgeableTimeline = (entries) => {
@@ -89,7 +153,8 @@ const getDoneOn = (entries) => {
 const StatusChip = ({ status }) => {
   useChipColors();
   const chipId = STATUS_CHIP_MAP[status?.toLowerCase()] ?? null;
-  if (!chipId) return <span className="birds-cm__dash">{status ?? "—"}</span>;
+  const label = getStatusLabel(status);
+  if (!chipId) return <span className="birds-cm__dash">{label ?? "—"}</span>;
   return (
     <span
       className="birds-cm__chip"
@@ -97,8 +162,31 @@ const StatusChip = ({ status }) => {
         background: getChipBg(chipId),
         color: getChipTextColor(chipId),
       }}>
-      {status}
+      {label}
     </span>
+  );
+};
+
+// Rejected periods show the rejection reason from the returned endpoint
+const RemarksCell = ({ rejection }) => {
+  const reason = rejection?.rejection?.reason;
+  const text = reason && String(reason).trim() ? reason : "—";
+
+  if (text === "—") return <span className="birds-cm__dash">—</span>;
+  return (
+    <Tooltip title={text} placement="top">
+      <span
+        style={{
+          display: "inline-block",
+          maxWidth: 160,
+          overflow: "hidden",
+          textOverflow: "ellipsis",
+          whiteSpace: "nowrap",
+          verticalAlign: "bottom",
+        }}>
+        {text}
+      </span>
+    </Tooltip>
   );
 };
 
@@ -132,10 +220,13 @@ const RowActionMenu = ({
   fallbackEvaluatorId,
   fallbackApproverId,
   isPreviousPeriodDone,
+  rejection,
+  rejectedEntry,
   onStartChecking,
   onContinueChecking,
   onShowChecklist,
   onShowReport,
+  onEditChecklist,
 }) => {
   const [anchor, setAnchor] = useState(null);
   const latest = getLatestEntry(entries);
@@ -143,9 +234,13 @@ const RowActionMenu = ({
   const statusLower = status?.toLowerCase();
   const isForAcknowledgement =
     statusLower === "for acknowledgement" ||
+    statusLower === "for acknowledge" ||
     statusLower === "for approval" ||
     statusLower === "done";
   const isDraft = latest ? isDraftEntry(latest) : false;
+
+  const canEdit = statusLower !== "done";
+
   const hasEntries = Array.isArray(entries) && entries.length > 0;
   const canAct = hasEntries || isPreviousPeriodDone;
 
@@ -178,6 +273,28 @@ const RowActionMenu = ({
         PaperProps={{ className: "birds-cm__menu-paper" }}>
         {isForAcknowledgement
           ? [
+              canEdit && (
+                <MenuItem
+                  key="edit"
+                  className="birds-cm__menu-item"
+                  onClick={() => {
+                    close();
+                    onEditChecklist?.({
+                      period,
+                      unitName,
+                      unitId: resolvedUnitId,
+                      evaluatorId: resolvedEvaluatorId,
+                      approverId: resolvedApproverId,
+                      checklistId: resolvedChecklistId,
+                      // The rejected batch itself (falls back to the latest)
+                      batchEntry: rejectedEntry ?? latest,
+                      rejection,
+                    });
+                  }}>
+                  <EditIcon className="birds-cm__menu-icon" />
+                  Edit
+                </MenuItem>
+              ),
               <MenuItem
                 key="checklist"
                 className="birds-cm__menu-item"
@@ -259,11 +376,13 @@ const BirdsModal = ({
   onClose,
   isFetching,
   onRefetch,
+  returnedMap = {},
 }) => {
   const [startCheckingData, setStartCheckingData] = useState(null);
   const [continueCheckingData, setContinueCheckingData] = useState(null);
   const [showChecklistData, setShowChecklistData] = useState(null);
   const [showReportData, setShowReportData] = useState(null);
+  const [editChecklistData, setEditChecklistData] = useState(null);
   const [timelineData, setTimelineData] = useState(null);
 
   const monthLabel = MONTHS[(month ?? 1) - 1];
@@ -292,7 +411,7 @@ const BirdsModal = ({
         maxWidth="sm"
         fullWidth
         className="birds-cm"
-        PaperProps={{ className: "birds-cm__paper", sx: { maxWidth: 700 } }}>
+        PaperProps={{ className: "birds-cm__paper", sx: { maxWidth: 850 } }}>
         <DialogTitle className="birds-cm__title">
           Checklist for the Month of {monthLabel} {year}
         </DialogTitle>
@@ -308,6 +427,7 @@ const BirdsModal = ({
                   Timeline
                 </th>
                 <th className="birds-cm__th birds-cm__th--status">Status</th>
+                <th className="birds-cm__th birds-cm__th--remarks">Remarks</th>
                 <th className="birds-cm__th birds-cm__th--actions">Actions</th>
               </tr>
             </thead>
@@ -315,7 +435,7 @@ const BirdsModal = ({
               {isFetching
                 ? periodLabels.map((lbl) => (
                     <tr key={lbl} className="birds-cm__tr">
-                      {Array.from({ length: 6 }).map((_, i) => (
+                      {Array.from({ length: 7 }).map((_, i) => (
                         <td key={i} className="birds-cm__td">
                           <Skeleton variant="text" width="70%" height={20} />
                         </td>
@@ -327,6 +447,13 @@ const BirdsModal = ({
                       index === 0 ? null : rows[index - 1].entries;
                     const isPreviousPeriodDone =
                       index === 0 || isWeekDone(previousEntries, SECTION);
+                    const rejectionMatch = getRejectionMatch(
+                      entries,
+                      returnedMap,
+                      checklistId,
+                    );
+                    const rejection = rejectionMatch?.rejection ?? null;
+                    const rejectedEntry = rejectionMatch?.entry ?? null;
                     return (
                       <tr key={period} className="birds-cm__tr">
                         <td className="birds-cm__td">{unitName}</td>
@@ -343,8 +470,11 @@ const BirdsModal = ({
                         </td>
                         <td className="birds-cm__td">
                           <StatusChip
-                            status={getWeekStatus(entries, SECTION)}
+                            status={getDisplayStatus(entries, rejection)}
                           />
+                        </td>
+                        <td className="birds-cm__td birds-cm__td--remarks">
+                          <RemarksCell rejection={rejection} />
                         </td>
                         <td className="birds-cm__td birds-cm__td--actions">
                           <RowActionMenu
@@ -356,10 +486,13 @@ const BirdsModal = ({
                             fallbackEvaluatorId={fallbackEvaluatorId}
                             fallbackApproverId={fallbackApproverId}
                             isPreviousPeriodDone={isPreviousPeriodDone}
+                            rejection={rejection}
+                            rejectedEntry={rejectedEntry}
                             onStartChecking={setStartCheckingData}
                             onContinueChecking={setContinueCheckingData}
                             onShowChecklist={setShowChecklistData}
                             onShowReport={setShowReportData}
+                            onEditChecklist={setEditChecklistData}
                           />
                         </td>
                       </tr>
@@ -413,6 +546,28 @@ const BirdsModal = ({
         year={year}
         continueMode
         batchEntry={continueCheckingData?.batchEntry}
+      />
+
+      {/* Edit a rejected checklist: same submit API, keeps/removes old photos.
+          Needs editMode support in BirdsStartCheckingDialog. */}
+      <BirdsStartCheckingDialog
+        open={Boolean(editChecklistData)}
+        onClose={() => setEditChecklistData(null)}
+        onSuccess={() => {
+          setEditChecklistData(null);
+          onRefetch?.();
+        }}
+        unitName={editChecklistData?.unitName}
+        period={editChecklistData?.period}
+        unitId={editChecklistData?.unitId}
+        evaluatorId={editChecklistData?.evaluatorId}
+        approverId={editChecklistData?.approverId}
+        checklistId={editChecklistData?.checklistId}
+        month={month}
+        year={year}
+        editMode
+        rejection={editChecklistData?.rejection}
+        batchEntry={editChecklistData?.batchEntry}
       />
 
       <BirdsStartCheckingDialog

@@ -58,17 +58,17 @@ const cobsApproval = apiSlice.injectEndpoints({
     }),
 
     rejectCobApproval: builder.mutation({
-      query: ({ batch_no, approver_id, assessor_id, remarks = "" }) => ({
-        url: "/api/approvals/reject",
-        method: "POST",
-        body: {
-          batch_no,
-          approver_id,
-          section: "cobs",
-          ...(assessor_id ? { assessor_id } : {}),
-          remarks,
-        },
-      }),
+      query: ({ batch_no, remarks = "" }) => {
+        const formData = new FormData();
+        formData.append("batch_no", String(batch_no));
+        formData.append("action", "reject");
+        formData.append("comment", remarks);
+        return {
+          url: "/api/approvals/approve",
+          method: "POST",
+          body: formData,
+        };
+      },
       invalidatesTags: ["Approvals", "ApprovalsStatusCount"],
     }),
   }),

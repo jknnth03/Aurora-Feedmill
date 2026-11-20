@@ -1,23 +1,21 @@
 import { useState, useEffect } from "react";
 import Dialog from "@mui/material/Dialog";
-import DialogTitle from "@mui/material/DialogTitle";
 import DialogContent from "@mui/material/DialogContent";
 import DialogActions from "@mui/material/DialogActions";
 import IconButton from "@mui/material/IconButton";
 import Button from "@mui/material/Button";
-import TextField from "@mui/material/TextField";
 import Tooltip from "@mui/material/Tooltip";
 import CloseIcon from "@mui/icons-material/Close";
 import GppMaybeIcon from "@mui/icons-material/GppMaybe";
 import CheckCircleIcon from "@mui/icons-material/CheckCircle";
 import CancelIcon from "@mui/icons-material/Cancel";
 import VisibilityIcon from "@mui/icons-material/Visibility";
+import DrawIcon from "@mui/icons-material/Draw";
 import {
   useApprovePestsApprovalMutation,
   useRejectPestsApprovalMutation,
 } from "../../../features/api/approval/pestsApproval";
 import ConfirmDialog from "../../../reusable-components/comfirm-dialog/ConfirmDialog";
-// NOTE: adjust this path depending on where COBSImagePreviewDialog lives
 import COBSImagePreviewDialog from "../../cobs/COBSImagePreviewDialog";
 import "./PestsApprovalModal.scss";
 
@@ -140,6 +138,11 @@ const getLoggedInUser = () => {
   }
 };
 
+const getStepAssignee = (step) => step?.assignees?.[0] ?? null;
+
+const hasApproved = (assignee) =>
+  String(assignee?.decision ?? "").toLowerCase() === "approved";
+
 const PestsApprovalModal = ({
   open,
   onClose,
@@ -156,19 +159,19 @@ const PestsApprovalModal = ({
 
   const [confirmOpen, setConfirmOpen] = useState(false);
   const [rejectOpen, setRejectOpen] = useState(false);
-  const [rejectRemarks, setRejectRemarks] = useState("");
   const [previewState, setPreviewState] = useState({
     open: false,
     images: [],
     index: 0,
   });
+  const [signaturePreview, setSignaturePreview] = useState(null);
 
   useEffect(() => {
     if (!open) {
       setConfirmOpen(false);
       setRejectOpen(false);
-      setRejectRemarks("");
       setPreviewState((p) => ({ ...p, open: false }));
+      setSignaturePreview(null);
     }
   }, [open]);
 
@@ -180,6 +183,36 @@ const PestsApprovalModal = ({
 
   const displayDate =
     batchEntry?.date ?? checklistCreatedAt ?? batchEntry?.start_at ?? null;
+
+  const steps = batchEntry.steps ?? [];
+  const evaluateStep = steps.find((s) => s.type === "evaluate");
+  const approveSteps = steps
+    .filter((s) => s.type === "approve")
+    .sort((a, b) => a.order - b.order);
+
+  const evaluator = getStepAssignee(evaluateStep);
+  const approver1 = getStepAssignee(approveSteps[0]);
+  const approver2 = getStepAssignee(approveSteps[1]);
+
+  const evaluatorSignature = evaluator?.signature_image ?? null;
+  const evaluatorName = evaluator?.name ?? null;
+
+  const submitterName = batchEntry.user ?? null;
+  const submitterSignature = batchEntry.user_signatory ?? null;
+
+  const signatory2 =
+    approver1 && hasApproved(approver1)
+      ? { name: approver1.name, image: approver1.signature_image }
+      : null;
+  const signatory3 =
+    approver2 && hasApproved(approver2)
+      ? { name: approver2.name, image: approver2.signature_image }
+      : null;
+
+  const hasSubmitter = !!submitterName || !!submitterSignature;
+  const hasEvaluator = !!evaluatorSignature;
+  const hasSignatories =
+    hasSubmitter || hasEvaluator || !!signatory2 || !!signatory3;
 
   const inspectionAreas = [
     ...new Set(
@@ -248,7 +281,14 @@ const PestsApprovalModal = ({
 
     approvePestsApproval({
       batch_no: batchEntry.batch_no,
-      approver_name: approverName,
+      assessor_id: approverId,
+      approvers: [
+        {
+          id: approverId,
+          name: approverName,
+          date: new Date().toISOString(),
+        },
+      ],
       signatureFile,
     })
       .unwrap()
@@ -260,19 +300,17 @@ const PestsApprovalModal = ({
   };
 
   const handleOpenReject = () => {
-    setRejectRemarks("");
     setRejectOpen(true);
   };
 
   const handleCloseReject = () => {
     if (isRejecting) return;
     setRejectOpen(false);
-    setRejectRemarks("");
   };
 
-  const handleConfirmReject = () => {
+  const handleConfirmReject = (remarks) => {
     if (!batchEntry) return;
-    const trimmedRemarks = rejectRemarks.trim();
+    const trimmedRemarks = (remarks ?? "").trim();
     if (!trimmedRemarks) return;
 
     const loggedInUser = getLoggedInUser();
@@ -287,7 +325,6 @@ const PestsApprovalModal = ({
       .unwrap()
       .then(() => {
         setRejectOpen(false);
-        setRejectRemarks("");
         onReject?.(batchEntry);
       })
       .catch((err) => console.error("Reject failed:", err));
@@ -365,8 +402,6 @@ const PestsApprovalModal = ({
                   <th className="pestsam__th pestsam__th--area" rowSpan={2}>
                     Inspection Areas
                   </th>
-                  {/* colSpan={0} is treated as 1 by the browser, which shifts every
-                      column after it — so only render this header when there are pests */}
                   {pests.length > 0 && (
                     <th
                       className="pestsam__th pestsam__th--group"
@@ -564,6 +599,113 @@ const PestsApprovalModal = ({
             </div>
           </div>
         </div>
+
+        {hasSignatories && (
+          <div className="pestsam__signatories-row">
+            {hasSubmitter && (
+              <div className="pestsam__signatory-item">
+                <span className="pestsam__signatory-label">Submitted by:</span>
+                {submitterSignature ? (
+                  <Tooltip title="View signature" placement="top">
+                    <div
+                      className="pestsam__signatory-img-box pestsam__signatory-img-box--clickable"
+                      onClick={() =>
+                        setSignaturePreview({
+                          src: submitterSignature,
+                          name: submitterName,
+                          role: "Submitted by",
+                        })
+                      }>
+                      <img
+                        src={submitterSignature}
+                        alt="submitted-by"
+                        className="pestsam__signatory-img"
+                      />
+                    </div>
+                  </Tooltip>
+                ) : (
+                  <div className="pestsam__signatory-img-box pestsam__signatory-img-box--empty" />
+                )}
+                {submitterName && (
+                  <span className="pestsam__signatory-name">
+                    {submitterName}
+                  </span>
+                )}
+              </div>
+            )}
+            {hasEvaluator && (
+              <div className="pestsam__signatory-item">
+                <span className="pestsam__signatory-label">
+                  Acknowledged by:
+                </span>
+                <Tooltip title="View signature" placement="top">
+                  <div
+                    className="pestsam__signatory-img-box pestsam__signatory-img-box--clickable"
+                    onClick={() =>
+                      setSignaturePreview({
+                        src: evaluatorSignature,
+                        name: evaluatorName,
+                        role: "Acknowledged by",
+                      })
+                    }>
+                    <img
+                      src={evaluatorSignature}
+                      alt="acknowledged-by"
+                      className="pestsam__signatory-img"
+                    />
+                  </div>
+                </Tooltip>
+                {evaluatorName && (
+                  <span className="pestsam__signatory-name">
+                    {evaluatorName}
+                  </span>
+                )}
+              </div>
+            )}
+            {signatory2 && (
+              <div className="pestsam__signatory-item">
+                <span className="pestsam__signatory-label">Reviewed by:</span>
+                {signatory2.image ? (
+                  <div className="pestsam__signatory-img-box">
+                    <img
+                      src={signatory2.image}
+                      alt="reviewed-by"
+                      className="pestsam__signatory-img"
+                    />
+                  </div>
+                ) : (
+                  <div className="pestsam__signatory-img-box pestsam__signatory-img-box--empty" />
+                )}
+                {signatory2.name && (
+                  <span className="pestsam__signatory-name">
+                    {signatory2.name}
+                  </span>
+                )}
+              </div>
+            )}
+            {signatory3 && (
+              <div className="pestsam__signatory-item">
+                <span className="pestsam__signatory-label">Noted by:</span>
+                {signatory3.image ? (
+                  <div className="pestsam__signatory-img-box">
+                    <img
+                      src={signatory3.image}
+                      alt="noted-by"
+                      className="pestsam__signatory-img"
+                    />
+                  </div>
+                ) : (
+                  <div className="pestsam__signatory-img-box pestsam__signatory-img-box--empty" />
+                )}
+                {signatory3.name && (
+                  <span className="pestsam__signatory-name">
+                    {signatory3.name}
+                  </span>
+                )}
+              </div>
+            )}
+          </div>
+        )}
       </DialogContent>
 
       <DialogActions className="pestsam__footer">
@@ -612,58 +754,61 @@ const PestsApprovalModal = ({
         initialIndex={previewState.index}
       />
 
-      <Dialog
+      <ConfirmDialog
         open={rejectOpen}
-        onClose={(_, reason) => {
-          if (reason === "backdropClick") return;
-          handleCloseReject();
-        }}
+        onClose={handleCloseReject}
+        onConfirm={handleConfirmReject}
+        title="Reject this report?"
+        message={`You are about to reject Batch #${batchEntry.batch_no} — ${batchEntry.checklist_name ?? "—"}. Please provide a reason. This action cannot be undone.`}
+        confirmLabel="REJECT"
+        cancelLabel="Cancel"
+        isLoading={isRejecting}
+        confirmVariant="danger"
+        showRemarksField
+        remarksLabel="Remarks"
+        remarksPlaceholder="Enter the reason for rejection"
+        remarksRequired
+      />
+
+      <Dialog
+        open={Boolean(signaturePreview)}
+        onClose={() => setSignaturePreview(null)}
         maxWidth="xs"
-        fullWidth>
-        <DialogTitle
-          sx={{ fontWeight: 600, fontFamily: "Poppins, sans-serif" }}>
-          Reject this report?
-        </DialogTitle>
-        <DialogContent>
-          <p
-            style={{
-              marginTop: 0,
-              marginBottom: 16,
-              fontFamily: "Poppins, sans-serif",
-              fontSize: "0.85rem",
-            }}>
-            You are about to reject Batch #{batchEntry.batch_no}. Please provide
-            a reason. This action cannot be undone.
-          </p>
-          <TextField
-            autoFocus
-            fullWidth
-            multiline
-            minRows={3}
-            maxRows={6}
-            label="Remarks"
-            placeholder="Enter the reason for rejection"
-            value={rejectRemarks}
-            onChange={(e) => setRejectRemarks(e.target.value)}
-            disabled={isRejecting}
-            required
-          />
-        </DialogContent>
-        <DialogActions sx={{ px: 3, pb: 2 }}>
-          <Button
-            variant="text"
-            onClick={handleCloseReject}
-            disabled={isRejecting}>
-            Cancel
-          </Button>
-          <Button
-            variant="contained"
-            color="error"
-            onClick={handleConfirmReject}
-            disabled={isRejecting || !rejectRemarks.trim()}>
-            {isRejecting ? "REJECTING…" : "REJECT"}
-          </Button>
-        </DialogActions>
+        fullWidth
+        PaperProps={{ className: "pestsam__sig-preview-paper" }}>
+        <div className="pestsam__sig-preview-header">
+          <div className="pestsam__sig-preview-header-left">
+            <DrawIcon className="pestsam__sig-preview-header-icon" />
+            <span className="pestsam__sig-preview-title">Signature</span>
+          </div>
+          <IconButton
+            size="small"
+            className="pestsam__sig-preview-close"
+            onClick={() => setSignaturePreview(null)}>
+            <CloseIcon fontSize="small" />
+          </IconButton>
+        </div>
+        <div className="pestsam__sig-preview-body">
+          <div className="pestsam__sig-preview-frame">
+            {signaturePreview?.src && (
+              <img
+                src={signaturePreview.src}
+                alt="signature-preview"
+                className="pestsam__sig-preview-img"
+              />
+            )}
+          </div>
+          {signaturePreview?.name && (
+            <div className="pestsam__sig-preview-footer">
+              <span className="pestsam__sig-preview-name">
+                {signaturePreview.name}
+              </span>
+              <span className="pestsam__sig-preview-role">
+                {signaturePreview.role}
+              </span>
+            </div>
+          )}
+        </div>
       </Dialog>
     </Dialog>
   );
