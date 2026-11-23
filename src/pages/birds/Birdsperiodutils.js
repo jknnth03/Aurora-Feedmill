@@ -83,6 +83,11 @@ export const getLatestEntry = (entries) => {
  * is derived from those steps first. The signatory_2 / signatory_3 check
  * is kept only as a fallback for payloads that don't include `steps`.
  *
+ * NOTE (birds fallback): some birds payloads have neither `steps` nor
+ * signatory_1/2/3 (they come back as null) but still carry the
+ * `is_approved` / `is_assessed` flags. When `steps` is missing, those two
+ * flags are used too: both on = both approvers already acknowledged = Done.
+ *
  * `section` should be one of "birds", "pests", "cobs", etc. — pass it in
  * from the caller (each module knows its own section).
  *
@@ -104,6 +109,9 @@ const isStepDone = (step) => {
     )
   );
 };
+
+// Backend flags come as 1/0 (or true/false), so normalize them.
+const isFlagOn = (value) => value === true || Number(value) === 1;
 
 export const getWeekStatus = (entries, section) => {
   const latest = getLatestEntry(entries);
@@ -139,7 +147,14 @@ export const getWeekStatus = (entries, section) => {
       return approveSteps.every(isStepDone) ? "Done" : "For Approval";
     }
 
-    // Fallback: legacy signatory-based payload.
+    // Fallback 1: is_approved + is_assessed flags (both approvers already
+    // acknowledged). Used when the payload has no `steps` and the
+    // signatories are null.
+    if (isFlagOn(latest.is_approved) && isFlagOn(latest.is_assessed)) {
+      return "Done";
+    }
+
+    // Fallback 2: legacy signatory-based payload.
     return signatory2 == null || signatory3 == null ? "For Approval" : "Done";
   }
 

@@ -22,6 +22,13 @@ const extendedApi = apiSlice.injectEndpoints({
       }),
       providesTags: ["ApprovalsStatusCount"],
     }),
+    getReturnedCount: builder.query({
+      query: () => ({
+        url: "/api/responses/returned/count",
+        method: "GET",
+      }),
+      providesTags: ["ReturnedCount"],
+    }),
   }),
 });
 
@@ -29,4 +36,5 @@ export const {
   useLoginMutation,
   useLogoutMutation,
   useGetApprovalsStatusCountQuery,
+  useGetReturnedCountQuery,
 } = extendedApi;

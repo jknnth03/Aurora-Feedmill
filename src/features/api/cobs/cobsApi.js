@@ -19,6 +19,14 @@ export const cobsApi = apiSlice.injectEndpoints({
       providesTags: ["Cobs"],
     }),
 
+    getReturnedCount: builder.query({
+      query: ({ batch_no } = {}) => ({
+        url: "/api/responses/returned/count",
+        params: { batch_no },
+      }),
+      providesTags: ["Cobs"],
+    }),
+
     getSummaryReport: builder.query({
       query: (params = {}) => ({
         url: "/api/responses/summary",
@@ -124,6 +132,7 @@ export const cobsApi = apiSlice.injectEndpoints({
 export const {
   useGetCobsQuery,
   useGetReturnedCobsQuery,
+  useGetReturnedCountQuery,
   useGetSummaryReportQuery,
   useGetCobsReportQuery,
   useLazyGetCobsReportQuery,

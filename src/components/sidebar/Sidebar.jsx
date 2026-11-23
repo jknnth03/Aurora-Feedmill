@@ -49,6 +49,7 @@ const NavItem = ({
   onExpandSidebar,
   onCloseSidebar,
   approvalsStatusCount,
+  returnedCount,
   level = 0,
 }) => {
   const location = useLocation();
@@ -109,16 +110,22 @@ const NavItem = ({
   const isApprovalBirds = item.permissionId === "APPROVAL.BIRDS";
   const isApprovalPests = item.permissionId === "APPROVAL.PESTS";
 
+  // Standalone (top-level) modules that show a "returned" badge
+  const isCobsModule = item.permissionId === "COBS";
+
   const totalBadge = approvalsStatusCount?.pending?.TOTAL ?? 0;
   const cobsBadge = approvalsStatusCount?.pending?.COBS ?? 0;
   const birdsBadge = approvalsStatusCount?.pending?.BIRDS ?? 0;
   const pestsBadge = approvalsStatusCount?.pending?.PESTS ?? 0;
+
+  const returnedCobsBadge = returnedCount?.returned?.COBS ?? 0;
 
   const getBadgeCount = () => {
     if (isApproval) return totalBadge;
     if (isApprovalCobs) return cobsBadge;
     if (isApprovalBirds) return birdsBadge;
     if (isApprovalPests) return pestsBadge;
+    if (isCobsModule) return returnedCobsBadge;
     return 0;
   };
 
@@ -191,6 +198,7 @@ const NavItem = ({
                 onExpandSidebar={onExpandSidebar}
                 onCloseSidebar={onCloseSidebar}
                 approvalsStatusCount={approvalsStatusCount}
+                returnedCount={returnedCount}
                 level={level + 1}
               />
             ))}
@@ -211,6 +219,7 @@ const SidebarInner = ({
   user,
   initials,
   approvalsStatusCount,
+  returnedCount,
 }) => (
   <div
     className={`sidebar ${open || isMobile ? "sidebar--open" : "sidebar--closed"}`}>
@@ -239,6 +248,7 @@ const SidebarInner = ({
           onExpandSidebar={onExpandSidebar}
           onCloseSidebar={isMobile ? onCloseMobile : onCloseSidebar}
           approvalsStatusCount={approvalsStatusCount}
+          returnedCount={returnedCount}
         />
       ))}
     </nav>
@@ -260,6 +270,7 @@ const Sidebar = ({
   onToggleSidebar = () => {},
   onCloseSidebar = () => {},
   approvalsStatusCount,
+  returnedCount,
 }) => {
   const rawUser = JSON.parse(localStorage.getItem("user")) || {};
   const sidebarRef = useRef(null);
@@ -310,6 +321,7 @@ const Sidebar = ({
           user={user}
           initials={initials}
           approvalsStatusCount={approvalsStatusCount}
+          returnedCount={returnedCount}
         />
       </div>
 
@@ -327,6 +339,7 @@ const Sidebar = ({
               user={user}
               initials={initials}
               approvalsStatusCount={approvalsStatusCount}
+              returnedCount={returnedCount}
             />
           </div>
         </>

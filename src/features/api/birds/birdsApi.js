@@ -50,7 +50,7 @@ const birdsApi = apiSlice.injectEndpoints({
         method: "POST",
         body,
       }),
-      invalidatesTags: ["Birds"],
+      invalidatesTags: ["Birds", "ReturnedCount"],
     }),
 
     getBirdsQuestionnaireTemplate: builder.query({

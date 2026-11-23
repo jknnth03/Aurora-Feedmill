@@ -563,6 +563,9 @@ const COBSApprovalModal = ({
               className="cobsam__btn-view-checklist">
               VIEW CHECKLIST
             </Button>
+            {/* REJECT button temporarily hidden — not needed yet.
+                Uncomment this block to bring it back. The handlers,
+                mutation, and reject ConfirmDialog below are still intact.
             <Button
               variant="outlined"
               startIcon={<CancelIcon sx={{ fontSize: 16 }} />}
@@ -571,6 +574,7 @@ const COBSApprovalModal = ({
               className="cobsam__btn-reject">
               REJECT
             </Button>
+            */}
             <Button
               variant="contained"
               startIcon={<CheckCircleIcon sx={{ fontSize: 16 }} />}

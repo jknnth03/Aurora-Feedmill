@@ -25,7 +25,7 @@ const pestApi = apiSlice.injectEndpoints({
         method: "POST",
         body,
       }),
-      invalidatesTags: ["Pest"],
+      invalidatesTags: ["Pest", "ReturnedCount"],
     }),
 
     getPestQuestionnaire: builder.query({

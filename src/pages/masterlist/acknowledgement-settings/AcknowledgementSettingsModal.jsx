@@ -38,6 +38,7 @@ import {
 import {
   useGetQaQuery,
   useGetQaHeadsQuery,
+  useGetApproversQuery,
 } from "../../../features/api/usermanagement/userApi";
 import { useGetSectionsQuery } from "../../../features/api/masterlist/sectionsApi";
 import "./AcknowledgementSettingsModal.scss";
@@ -151,17 +152,22 @@ const AcknowledgementSettingsModal = ({
   const { data: qaHeadsData, isFetching: isLoadingQaHeads } =
     useGetQaHeadsQuery(undefined, { skip: skipAcknowledgers });
 
+  const { data: approversData, isFetching: isLoadingApprovers } =
+    useGetApproversQuery(undefined, { skip: skipAcknowledgers });
+
   const qa = normalizeList(qaData);
   const qaHeads = normalizeList(qaHeadsData);
+  const approvers = normalizeList(approversData);
 
   const dedupeById = (arr) =>
     arr.filter(
       (item, idx, self) => self.findIndex((u) => u.id === item.id) === idx,
     );
 
-  const acknowledgerOptions = dedupeById([...qa, ...qaHeads]);
+  const acknowledgerOptions = dedupeById([...qa, ...qaHeads, ...approvers]);
 
-  const isLoadingAcknowledgers = isLoadingQa || isLoadingQaHeads;
+  const isLoadingAcknowledgers =
+    isLoadingQa || isLoadingQaHeads || isLoadingApprovers;
 
   const [storeSetting, { isLoading: isStoring }] =
     useStoreAcknowledgementSettingMutation();

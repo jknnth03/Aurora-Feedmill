@@ -3,7 +3,10 @@ import { Outlet } from "react-router";
 import Sidebar from "../sidebar/Sidebar";
 import Appbar from "../appbar/Appbar";
 import "./Layout.scss";
-import { useGetApprovalsStatusCountQuery } from "../../features/api/login/loginApiSlice";
+import {
+  useGetApprovalsStatusCountQuery,
+  useGetReturnedCountQuery,
+} from "../../features/api/login/loginApiSlice";
 
 const Layout = () => {
   const [sidebarOpen, setSidebarOpen] = useState(false);
@@ -16,6 +19,10 @@ const Layout = () => {
     },
   );
 
+  const { data: returnedCount } = useGetReturnedCountQuery(undefined, {
+    refetchOnMountOrArgChange: true,
+  });
+
   return (
     <div className="layout">
       <Sidebar
@@ -25,6 +32,7 @@ const Layout = () => {
         onToggleSidebar={() => setSidebarOpen((p) => !p)}
         onCloseSidebar={() => setSidebarOpen(false)}
         approvalsStatusCount={approvalsStatusCount}
+        returnedCount={returnedCount}
       />
 
       <div className="layout__body">
