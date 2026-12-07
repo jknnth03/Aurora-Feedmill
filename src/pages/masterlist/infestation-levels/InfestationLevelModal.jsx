@@ -2,14 +2,9 @@ import { useEffect, useState } from "react";
 import { useForm } from "react-hook-form";
 import { yupResolver } from "@hookform/resolvers/yup";
 import * as yup from "yup";
-import Dialog from "@mui/material/Dialog";
-import DialogContent from "@mui/material/DialogContent";
-import IconButton from "@mui/material/IconButton";
-import CloseIcon from "@mui/icons-material/Close";
 import TuneIcon from "@mui/icons-material/Tune";
 import EditIcon from "@mui/icons-material/Edit";
 import RemoveRedEyeIcon from "@mui/icons-material/RemoveRedEye";
-import PushPinIcon from "@mui/icons-material/PushPin";
 import ReportProblemIcon from "@mui/icons-material/ReportProblem";
 import ArrowDropDownIcon from "@mui/icons-material/ArrowDropDown";
 import {
@@ -23,6 +18,7 @@ import {
   useUpdateInfestationLevelMutation,
 } from "../../../features/api/masterlist/infestationLevelApi";
 import "./InfestationLevelModal.scss";
+import AppModal from "../../../reusable-components/app-modal/AppModal";
 
 const TYPE_OPTIONS = ["radio button", "checkbox", "dropdown"];
 
@@ -128,9 +124,9 @@ const InfestationLevelModal = ({ open, onClose, selectedId = null }) => {
   };
 
   const headerIcon = {
-    add: <TuneIcon className="ilm__header-icon" />,
-    view: <RemoveRedEyeIcon className="ilm__header-icon" />,
-    edit: <EditIcon className="ilm__header-icon" />,
+    add: <TuneIcon className="app-modal__header-icon" />,
+    view: <RemoveRedEyeIcon className="app-modal__header-icon" />,
+    edit: <EditIcon className="app-modal__header-icon" />,
   };
 
   const headerTitle = {
@@ -142,36 +138,20 @@ const InfestationLevelModal = ({ open, onClose, selectedId = null }) => {
   const isView = mode === "view";
 
   return (
-    <Dialog
+    <AppModal
       open={open}
-      onClose={(e, reason) => {
-        if (reason === "backdropClick") return;
-        onClose();
-      }}
-      disableEscapeKeyDown
-      maxWidth="xs"
-      fullWidth
-      PaperProps={{ className: "ilm__paper" }}>
-      <div className="ilm__header">
-        <div className="ilm__header-title">
-          {headerIcon[mode]}
-          <span>{headerTitle[mode]}</span>
-        </div>
-        <IconButton className="ilm__close" onClick={onClose} size="small">
-          <CloseIcon fontSize="small" />
-        </IconButton>
-      </div>
-
-      <DialogContent className="ilm__content">
+      onClose={onClose}
+      icon={headerIcon[mode]}
+      title={headerTitle[mode]}>
         {levelLoading ? (
           <SkeletonLoader />
         ) : isView ? (
           <>
-            <div className="ilm__group">
-              <p className="ilm__group-label">Infestation Level Details</p>
-              <div className="ilm__field" style={{ marginBottom: 14 }}>
-                <div className="ilm__input-wrap ilm__input-wrap--disabled">
-                  <label className="ilm__label">Name</label>
+            <div className="app-modal__group">
+              <p className="app-modal__group-label">Infestation Level Details</p>
+              <div className="app-modal__field" style={{ marginBottom: 14 }}>
+                <div className="app-modal__input-wrap app-modal__input-wrap--disabled">
+                  <label className="app-modal__label">Name</label>
                   <input
                     type="text"
                     value={selectedRow?.name ?? ""}
@@ -180,9 +160,9 @@ const InfestationLevelModal = ({ open, onClose, selectedId = null }) => {
                   />
                 </div>
               </div>
-              <div className="ilm__field">
-                <div className="ilm__input-wrap ilm__input-wrap--disabled">
-                  <label className="ilm__label">Type</label>
+              <div className="app-modal__field">
+                <div className="app-modal__input-wrap app-modal__input-wrap--disabled">
+                  <label className="app-modal__label">Type</label>
                   <input
                     type="text"
                     value={selectedRow?.type ?? "—"}
@@ -192,43 +172,39 @@ const InfestationLevelModal = ({ open, onClose, selectedId = null }) => {
                 </div>
               </div>
             </div>
-            <div className="ilm__footer">
+            <div className="app-modal__footer">
               <EditButton onClick={() => setMode("edit")} />
             </div>
           </>
         ) : (
           <form onSubmit={handleSubmit(onSubmit)} noValidate>
-            <div className="ilm__group">
-              <p className="ilm__group-label">Infestation Level Details</p>
+            <div className="app-modal__group">
+              <p className="app-modal__group-label">Infestation Level Details</p>
 
-              <div className="ilm__field" style={{ marginBottom: 14 }}>
+              <div className="app-modal__field" style={{ marginBottom: 14 }}>
                 <div
-                  className={`ilm__input-wrap${errors.name ? " ilm__input-wrap--error" : ""}`}>
-                  <label className="ilm__label">
+                  className={`app-modal__input-wrap${errors.name ? " app-modal__input-wrap--error" : ""}`}>
+                  <label className="app-modal__label">
                     Name
-                    <span className="ilm__required">
-                      <PushPinIcon />
-                    </span>
+                    <span className="app-modal__required">*</span>
                   </label>
                   <input type="text" {...register("name")} autoComplete="off" />
                 </div>
                 {errors.name && (
-                  <p className="ilm__error">
+                  <p className="app-modal__error">
                     <ReportProblemIcon />
                     {errors.name?.message}
                   </p>
                 )}
               </div>
 
-              <div className="ilm__field">
+              <div className="app-modal__field">
                 <div
                   className={`ilm__select-wrap${errors.type ? " ilm__select-wrap--error" : ""}`}
                   onClick={() => setTypeOpen((p) => !p)}>
-                  <label className="ilm__label">
+                  <label className="app-modal__label">
                     Type
-                    <span className="ilm__required">
-                      <PushPinIcon />
-                    </span>
+                    <span className="app-modal__required">*</span>
                   </label>
                   <div className="ilm__select-box">
                     <span
@@ -261,7 +237,7 @@ const InfestationLevelModal = ({ open, onClose, selectedId = null }) => {
                   )}
                 </div>
                 {errors.type && (
-                  <p className="ilm__error">
+                  <p className="app-modal__error">
                     <ReportProblemIcon />
                     {errors.type?.message}
                   </p>
@@ -269,7 +245,7 @@ const InfestationLevelModal = ({ open, onClose, selectedId = null }) => {
               </div>
             </div>
 
-            <div className="ilm__footer">
+            <div className="app-modal__footer">
               {selectedId && (
                 <BackModalButton onClick={() => setMode("view")} />
               )}
@@ -287,8 +263,7 @@ const InfestationLevelModal = ({ open, onClose, selectedId = null }) => {
             </div>
           </form>
         )}
-      </DialogContent>
-    </Dialog>
+      </AppModal>
   );
 };
 

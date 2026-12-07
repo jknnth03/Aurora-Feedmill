@@ -112,6 +112,8 @@ const NavItem = ({
 
   // Standalone (top-level) modules that show a "returned" badge
   const isCobsModule = item.permissionId === "COBS";
+  const isBirdsModule = item.permissionId === "BIRDS";
+  const isPestModule = item.permissionId === "PEST";
 
   const totalBadge = approvalsStatusCount?.pending?.TOTAL ?? 0;
   const cobsBadge = approvalsStatusCount?.pending?.COBS ?? 0;
@@ -119,6 +121,8 @@ const NavItem = ({
   const pestsBadge = approvalsStatusCount?.pending?.PESTS ?? 0;
 
   const returnedCobsBadge = returnedCount?.returned?.COBS ?? 0;
+  const returnedBirdsBadge = returnedCount?.returned?.BIRDS ?? 0;
+  const returnedPestsBadge = returnedCount?.returned?.PESTS ?? 0;
 
   const getBadgeCount = () => {
     if (isApproval) return totalBadge;
@@ -126,6 +130,8 @@ const NavItem = ({
     if (isApprovalBirds) return birdsBadge;
     if (isApprovalPests) return pestsBadge;
     if (isCobsModule) return returnedCobsBadge;
+    if (isBirdsModule) return returnedBirdsBadge;
+    if (isPestModule) return returnedPestsBadge;
     return 0;
   };
 

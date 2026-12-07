@@ -2,17 +2,12 @@ import { useEffect, useState, useRef } from "react";
 import { useForm, Controller } from "react-hook-form";
 import { yupResolver } from "@hookform/resolvers/yup";
 import { addSchema, editSchema } from "./UserModalSchema";
-import Dialog from "@mui/material/Dialog";
-import DialogContent from "@mui/material/DialogContent";
-import IconButton from "@mui/material/IconButton";
-import CloseIcon from "@mui/icons-material/Close";
 import PersonAddIcon from "@mui/icons-material/PersonAdd";
 import EditIcon from "@mui/icons-material/Edit";
 import RemoveRedEyeIcon from "@mui/icons-material/RemoveRedEye";
 import SearchIcon from "@mui/icons-material/Search";
 import ArrowDropDownIcon from "@mui/icons-material/ArrowDropDown";
 import ArrowDropUpIcon from "@mui/icons-material/ArrowDropUp";
-import PushPinIcon from "@mui/icons-material/PushPin";
 import ReportProblemIcon from "@mui/icons-material/ReportProblem";
 import DrawIcon from "@mui/icons-material/Draw";
 import {
@@ -27,6 +22,7 @@ import {
 } from "../../../features/api/usermanagement/userApi";
 import { useGetRolesQuery } from "../../../features/api/usermanagement/rolesApi";
 import SignatureDialog from "./SignatureDialog";
+import AppModal from "../../../reusable-components/app-modal/AppModal";
 import "./UsersModal.scss";
 
 const FIELD_GROUPS = [
@@ -64,11 +60,11 @@ const SkeletonLoader = () => (
     {FIELD_GROUPS.map((group) => (
       <div key={group.label} className="um__skeleton-group">
         <span className="ut__skeleton um__skeleton-label" />
-        <div className="um__grid">
+        <div className="app-modal__grid">
           {group.fields.map((f) => (
             <div
               key={f.name}
-              className={f.half ? "um__col-half" : "um__col-full"}>
+              className={f.half ? "app-modal__col-half" : "app-modal__col-full"}>
               <span className="ut__skeleton um__skeleton-field" />
             </div>
           ))}
@@ -77,11 +73,11 @@ const SkeletonLoader = () => (
     ))}
     <div className="um__skeleton-group">
       <span className="ut__skeleton um__skeleton-label" />
-      <span className="ut__skeleton um__skeleton-field um__col-full um__skeleton-field--sig" />
+      <span className="ut__skeleton um__skeleton-field app-modal__col-full um__skeleton-field--sig" />
     </div>
     <div className="um__skeleton-group">
       <span className="ut__skeleton um__skeleton-label" />
-      <span className="ut__skeleton um__skeleton-field um__col-full" />
+      <span className="ut__skeleton um__skeleton-field app-modal__col-full" />
     </div>
     <div className="um__skeleton-footer">
       <span className="ut__skeleton um__skeleton-btn" />
@@ -119,17 +115,15 @@ const RoleAutocomplete = ({ value, onChange, error, displayValue }) => {
   };
 
   return (
-    <div className={`um__ac${error ? " um__ac--error" : ""}`} ref={wrapRef}>
-      <label className="um__label">
+    <div className={`app-modal__ac${error ? " app-modal__ac--error" : ""}`} ref={wrapRef}>
+      <label className="app-modal__label">
         Role
-        <span className="um__required">
-          <PushPinIcon />
-        </span>
+        <span className="app-modal__required">*</span>
       </label>
 
-      <div className="um__ac-box" onClick={() => setOpen((p) => !p)}>
+      <div className="app-modal__ac-box" onClick={() => setOpen((p) => !p)}>
         {open ? (
-          <div className="um__ac-search-wrap">
+          <div className="app-modal__ac-search-wrap">
             <SearchIcon
               sx={{ fontSize: "0.9rem", flexShrink: 0, color: "inherit" }}
             />
@@ -139,35 +133,35 @@ const RoleAutocomplete = ({ value, onChange, error, displayValue }) => {
               placeholder="Search role..."
               value={search}
               onChange={(e) => setSearch(e.target.value)}
-              className="um__ac-input"
+              className="app-modal__ac-input"
               onClick={(e) => e.stopPropagation()}
             />
           </div>
         ) : (
           <span
             className={
-              selected || displayValue ? "um__ac-value" : "um__ac-placeholder"
+              selected || displayValue ? "app-modal__ac-value" : "app-modal__ac-placeholder"
             }>
             {selected ? selected.name : displayValue || "Select role..."}
           </span>
         )}
-        <span className="um__ac-arrow">
+        <span className="app-modal__ac-arrow">
           {open ? <ArrowDropUpIcon /> : <ArrowDropDownIcon />}
         </span>
       </div>
 
       {open && (
-        <div className="um__ac-dropdown">
-          <div className="um__ac-options">
+        <div className="app-modal__ac-dropdown">
+          <div className="app-modal__ac-options">
             {isFetching ? (
-              <p className="um__ac-empty">Loading...</p>
+              <p className="app-modal__ac-empty">Loading...</p>
             ) : options.length === 0 ? (
-              <p className="um__ac-empty">No roles found</p>
+              <p className="app-modal__ac-empty">No roles found</p>
             ) : (
               options.map((r) => (
                 <div
                   key={r.id}
-                  className={`um__ac-option${value === r.id ? " um__ac-option--selected" : ""}`}
+                  className={`app-modal__ac-option${value === r.id ? " app-modal__ac-option--selected" : ""}`}
                   onClick={() => handleSelect(r)}>
                   {r.name}
                 </div>
@@ -190,10 +184,8 @@ const SignatureField = ({ value, onChange, error, disabled }) => {
 
   return (
     <div className={`um__sig${error ? " um__sig--error" : ""}`}>
-      <label className="um__label">
-        <span className="um__required">
-          <PushPinIcon />
-        </span>
+      <label className="app-modal__label">
+        <span className="app-modal__required">*</span>
       </label>
 
       <div className="um__sig-box">
@@ -226,10 +218,10 @@ const SignatureField = ({ value, onChange, error, disabled }) => {
 };
 
 const ViewField = ({ label, value, half }) => (
-  <div className={half ? "um__col-half" : "um__col-full"}>
-    <div className="um__field">
-      <div className="um__input-wrap um__input-wrap--disabled">
-        <label className="um__label">{label}</label>
+  <div className={half ? "app-modal__col-half" : "app-modal__col-full"}>
+    <div className="app-modal__field">
+      <div className="app-modal__input-wrap app-modal__input-wrap--disabled">
+        <label className="app-modal__label">{label}</label>
         <input type="text" value={value ?? ""} disabled readOnly />
       </div>
     </div>
@@ -240,21 +232,19 @@ const FormField = ({ name, label, required, register, errors }) => {
   const hasError = !!errors[name];
 
   return (
-    <div className="um__field">
+    <div className="app-modal__field">
       <div
-        className={`um__input-wrap${hasError ? " um__input-wrap--error" : ""}`}>
-        <label className="um__label">
+        className={`app-modal__input-wrap${hasError ? " app-modal__input-wrap--error" : ""}`}>
+        <label className="app-modal__label">
           {label}
           {required && (
-            <span className="um__required">
-              <PushPinIcon />
-            </span>
+            <span className="app-modal__required">*</span>
           )}
         </label>
         <input type="text" {...register(name)} autoComplete="off" />
       </div>
       {hasError && (
-        <p className="um__error">
+        <p className="app-modal__error">
           <ReportProblemIcon />
           {errors[name]?.message}
         </p>
@@ -360,46 +350,29 @@ const UsersModal = ({ open, onClose, selectedId = null }) => {
   };
 
   const headerIcon = {
-    add: <PersonAddIcon className="um__header-icon" />,
-    view: <RemoveRedEyeIcon className="um__header-icon" />,
-    edit: <EditIcon className="um__header-icon" />,
+    add: <PersonAddIcon className="app-modal__header-icon" />,
+    view: <RemoveRedEyeIcon className="app-modal__header-icon" />,
+    edit: <EditIcon className="app-modal__header-icon" />,
   };
 
   const headerTitle = { add: "Add User", view: "View User", edit: "Edit User" };
   const isView = mode === "view";
 
   return (
-    <Dialog
+    <AppModal
       open={open}
-      onClose={(e, reason) => {
-        if (reason === "backdropClick") return;
-        onClose();
-      }}
-      disableEscapeKeyDown
-      maxWidth="sm"
-      fullWidth
-      PaperProps={{ className: "um__paper" }}>
-      <div className="um__header">
-        <div className="um__header-title">
-          {headerIcon[mode]}
-          <span>{headerTitle[mode]}</span>
-        </div>
-        <div className="um__header-actions">
-          <IconButton className="um__close" onClick={onClose} size="small">
-            <CloseIcon fontSize="small" />
-          </IconButton>
-        </div>
-      </div>
-
-      <DialogContent className="um__content">
+      onClose={onClose}
+      icon={headerIcon[mode]}
+      title={headerTitle[mode]}
+      maxWidth="sm">
         {userLoading ? (
           <SkeletonLoader />
         ) : isView ? (
           <>
             {FIELD_GROUPS.map((group) => (
-              <div key={group.label} className="um__group">
-                <p className="um__group-label">{group.label}</p>
-                <div className="um__grid">
+              <div key={group.label} className="app-modal__group">
+                <p className="app-modal__group-label">{group.label}</p>
+                <div className="app-modal__grid">
                   {group.fields.map((f) => (
                     <ViewField
                       key={f.name}
@@ -411,9 +384,9 @@ const UsersModal = ({ open, onClose, selectedId = null }) => {
                 </div>
               </div>
             ))}
-            <div className="um__group">
-              <p className="um__group-label">E-signature</p>
-              <div className="um__field">
+            <div className="app-modal__group">
+              <p className="app-modal__group-label">E-signature</p>
+              <div className="app-modal__field">
                 <div className="um__sig-view-box">
                   {rowData?.signature ? (
                     <img
@@ -422,16 +395,16 @@ const UsersModal = ({ open, onClose, selectedId = null }) => {
                       className="um__sig-view-img"
                     />
                   ) : (
-                    <span className="um__ac-placeholder">No signature</span>
+                    <span className="app-modal__ac-placeholder">No signature</span>
                   )}
                 </div>
               </div>
             </div>
-            <div className="um__group">
-              <p className="um__group-label">Role</p>
-              <div className="um__field">
-                <div className="um__input-wrap um__input-wrap--disabled">
-                  <label className="um__label">Role</label>
+            <div className="app-modal__group">
+              <p className="app-modal__group-label">Role</p>
+              <div className="app-modal__field">
+                <div className="app-modal__input-wrap app-modal__input-wrap--disabled">
+                  <label className="app-modal__label">Role</label>
                   <input
                     type="text"
                     value={rowData?.role?.name ?? "—"}
@@ -441,20 +414,20 @@ const UsersModal = ({ open, onClose, selectedId = null }) => {
                 </div>
               </div>
             </div>
-            <div className="um__footer">
+            <div className="app-modal__footer">
               <EditButton onClick={() => setMode("edit")} />
             </div>
           </>
         ) : (
           <form onSubmit={handleSubmit(onSubmit)} noValidate>
             {FIELD_GROUPS.map((group) => (
-              <div key={group.label} className="um__group">
-                <p className="um__group-label">{group.label}</p>
-                <div className="um__grid">
+              <div key={group.label} className="app-modal__group">
+                <p className="app-modal__group-label">{group.label}</p>
+                <div className="app-modal__grid">
                   {group.fields.map((f) => (
                     <div
                       key={f.name}
-                      className={f.half ? "um__col-half" : "um__col-full"}>
+                      className={f.half ? "app-modal__col-half" : "app-modal__col-full"}>
                       <FormField
                         name={f.name}
                         label={f.label}
@@ -468,8 +441,8 @@ const UsersModal = ({ open, onClose, selectedId = null }) => {
               </div>
             ))}
 
-            <div className="um__group">
-              <p className="um__group-label">E-signature</p>
+            <div className="app-modal__group">
+              <p className="app-modal__group-label">E-signature</p>
               <Controller
                 name="signature"
                 control={control}
@@ -482,15 +455,15 @@ const UsersModal = ({ open, onClose, selectedId = null }) => {
                 )}
               />
               {errors.signature && (
-                <p className="um__error" style={{ marginTop: 6 }}>
+                <p className="app-modal__error" style={{ marginTop: 6 }}>
                   <ReportProblemIcon />
                   {errors.signature?.message}
                 </p>
               )}
             </div>
 
-            <div className="um__group">
-              <p className="um__group-label">Role</p>
+            <div className="app-modal__group">
+              <p className="app-modal__group-label">Role</p>
               <Controller
                 name="role_id"
                 control={control}
@@ -504,14 +477,14 @@ const UsersModal = ({ open, onClose, selectedId = null }) => {
                 )}
               />
               {errors.role_id && (
-                <p className="um__error" style={{ marginTop: 6 }}>
+                <p className="app-modal__error" style={{ marginTop: 6 }}>
                   <ReportProblemIcon />
                   {errors.role_id?.message}
                 </p>
               )}
             </div>
 
-            <div className="um__footer">
+            <div className="app-modal__footer">
               {selectedId && (
                 <BackModalButton onClick={() => setMode("view")} />
               )}
@@ -529,8 +502,7 @@ const UsersModal = ({ open, onClose, selectedId = null }) => {
             </div>
           </form>
         )}
-      </DialogContent>
-    </Dialog>
+      </AppModal>
   );
 };
 

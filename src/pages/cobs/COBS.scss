@@ -75,7 +75,7 @@
     }
 
     .MuiSvgIcon-root {
-      font-size: 1rem;
+      font-size: calc(1rem * var(--icon-scale, 1));
       color: #fff;
     }
   }
@@ -96,18 +96,21 @@
     line-height: 1.5;
 
     &.chip--done {
-      background: #4caf50;
-      color: #fff;
+      // Colors come from Chip Colors (account menu).
+      background: var(--chip-completed-bg);
+      color: var(--chip-completed-text);
     }
 
     &.chip--pending {
-      background: #ffb300;
-      color: #fff;
+      // Colors come from Chip Colors (account menu).
+      background: var(--chip-pending-bg);
+      color: var(--chip-pending-text);
     }
 
     &.chip--overdue {
-      background: #f44336;
-      color: #fff;
+      // Colors come from Chip Colors (account menu).
+      background: var(--chip-rejected-bg);
+      color: var(--chip-rejected-text);
     }
 
     &.chip--default {
@@ -151,7 +154,7 @@
   }
 
   &__export-btn-icon {
-    font-size: 1rem !important;
+    font-size: calc(1rem * var(--icon-scale, 1)) !important;
     color: #fff;
   }
 }

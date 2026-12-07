@@ -67,7 +67,7 @@
   }
 
   &__header-icon {
-    font-size: 1.1rem !important;
+    font-size: calc(1.1rem * var(--icon-scale, 1)) !important;
     color: $primary-main;
 
     [data-theme="dark"] & {
@@ -308,7 +308,7 @@
   }
 
   &__bulk-label-icon {
-    font-size: 14px !important;
+    font-size: calc(14px * var(--icon-scale, 1)) !important;
     margin-right: 5px;
     flex-shrink: 0;
   }
@@ -1322,7 +1322,7 @@
   }
 
   &__date-icon {
-    font-size: 1rem !important;
+    font-size: calc(1rem * var(--icon-scale, 1)) !important;
     color: $text-muted;
     flex-shrink: 0;
     transition: color 0.15s;
@@ -1616,7 +1616,7 @@
 
   &__sig-preview-header-icon {
     color: #fff !important;
-    font-size: 19px !important;
+    font-size: calc(19px * var(--icon-scale, 1)) !important;
   }
 
   &__sig-preview-title {

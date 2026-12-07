@@ -62,7 +62,7 @@
   }
 
   &__header-icon {
-    font-size: 1.1rem !important;
+    font-size: calc(1.1rem * var(--icon-scale, 1)) !important;
     color: $primary-main;
 
     [data-theme="dark"] & {
@@ -917,7 +917,7 @@
 
   &__sig-preview-header-icon {
     color: #fff !important;
-    font-size: 19px !important;
+    font-size: calc(19px * var(--icon-scale, 1)) !important;
   }
 
   &__sig-preview-title {

@@ -11,6 +11,7 @@ import PaletteIcon from "@mui/icons-material/Palette";
 import TextFormatIcon from "@mui/icons-material/TextFormat";
 import StyleIcon from "@mui/icons-material/Style";
 import LockResetIcon from "@mui/icons-material/LockReset";
+import FormatSizeIcon from "@mui/icons-material/FormatSize";
 import "./AccountMenu.scss";
 import { useTheme } from "../../styles/Themecontext";
 import { setLoggingOut } from "../../app/authSlice";
@@ -21,6 +22,7 @@ import PalettePickerDialog, {
 import TextColorPickerDialog from "./TextColorPickerDialog";
 import ChipColorPickerDialog from "./ChipColorPickerDialog";
 import UpdatePasswordDialog from "./UpdatePasswordDialog";
+import DisplaySizeDialog from "./DisplaySizeDialog";
 
 const AccountMenu = ({ user, initials, sidebarOpen = true }) => {
   const dispatch = useDispatch();
@@ -30,6 +32,7 @@ const AccountMenu = ({ user, initials, sidebarOpen = true }) => {
   const [textColorOpen, setTextColorOpen] = useState(false);
   const [chipColorOpen, setChipColorOpen] = useState(false);
   const [updatePasswordOpen, setUpdatePasswordOpen] = useState(false);
+  const [displaySizeOpen, setDisplaySizeOpen] = useState(false);
   const [selectedPalette, setSelectedPalette] = useState("default-orange");
   const open = Boolean(anchorEl);
 
@@ -59,6 +62,11 @@ const AccountMenu = ({ user, initials, sidebarOpen = true }) => {
   const handleChipColorPicker = () => {
     handleClose();
     setChipColorOpen(true);
+  };
+
+  const handleDisplaySize = () => {
+    handleClose();
+    setDisplaySizeOpen(true);
   };
 
   const handleUpdatePassword = () => {
@@ -114,9 +122,11 @@ const AccountMenu = ({ user, initials, sidebarOpen = true }) => {
             className="account-menu__switch"
             sx={{
               marginLeft: "auto",
-              "& .MuiSwitch-switchBase.Mui-checked": { color: "#f37925" },
+              "& .MuiSwitch-switchBase.Mui-checked": {
+                color: "var(--palette-primary, #f37925)",
+              },
               "& .MuiSwitch-switchBase.Mui-checked + .MuiSwitch-track": {
-                backgroundColor: "#f37925",
+                backgroundColor: "var(--palette-primary, #f37925)",
               },
             }}
           />
@@ -145,6 +155,13 @@ const AccountMenu = ({ user, initials, sidebarOpen = true }) => {
             <StyleIcon fontSize="small" />
           </ListItemIcon>
           Chip Colors
+        </MenuItem>
+
+        <MenuItem className="account-menu__item" onClick={handleDisplaySize}>
+          <ListItemIcon>
+            <FormatSizeIcon fontSize="small" />
+          </ListItemIcon>
+          Text & Icon Size
         </MenuItem>
 
         <MenuItem className="account-menu__item" onClick={handleUpdatePassword}>
@@ -184,6 +201,11 @@ const AccountMenu = ({ user, initials, sidebarOpen = true }) => {
       <UpdatePasswordDialog
         open={updatePasswordOpen}
         onClose={() => setUpdatePasswordOpen(false)}
+      />
+
+      <DisplaySizeDialog
+        open={displaySizeOpen}
+        onClose={() => setDisplaySizeOpen(false)}
       />
     </>
   );

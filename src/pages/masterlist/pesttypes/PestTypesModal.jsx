@@ -2,14 +2,9 @@ import { useEffect, useState } from "react";
 import { useForm } from "react-hook-form";
 import { yupResolver } from "@hookform/resolvers/yup";
 import * as yup from "yup";
-import Dialog from "@mui/material/Dialog";
-import DialogContent from "@mui/material/DialogContent";
-import IconButton from "@mui/material/IconButton";
-import CloseIcon from "@mui/icons-material/Close";
 import BugReportIcon from "@mui/icons-material/BugReport";
 import EditIcon from "@mui/icons-material/Edit";
 import RemoveRedEyeIcon from "@mui/icons-material/RemoveRedEye";
-import PushPinIcon from "@mui/icons-material/PushPin";
 import ReportProblemIcon from "@mui/icons-material/ReportProblem";
 import {
   SaveButton,
@@ -22,6 +17,7 @@ import {
   useUpdatePestTypeMutation,
 } from "../../../features/api/masterlist/pestTypesApi";
 import "./PestTypesModal.scss";
+import AppModal from "../../../reusable-components/app-modal/AppModal";
 
 const schema = yup.object({
   name: yup.string().required("Pest name is required"),
@@ -112,9 +108,9 @@ const PestTypesModal = ({ open, onClose, selectedId = null }) => {
   };
 
   const headerIcon = {
-    add: <BugReportIcon className="ptm__header-icon" />,
-    view: <RemoveRedEyeIcon className="ptm__header-icon" />,
-    edit: <EditIcon className="ptm__header-icon" />,
+    add: <BugReportIcon className="app-modal__header-icon" />,
+    view: <RemoveRedEyeIcon className="app-modal__header-icon" />,
+    edit: <EditIcon className="app-modal__header-icon" />,
   };
 
   const headerTitle = {
@@ -126,36 +122,20 @@ const PestTypesModal = ({ open, onClose, selectedId = null }) => {
   const isView = mode === "view";
 
   return (
-    <Dialog
+    <AppModal
       open={open}
-      onClose={(e, reason) => {
-        if (reason === "backdropClick") return;
-        onClose();
-      }}
-      disableEscapeKeyDown
-      maxWidth="xs"
-      fullWidth
-      PaperProps={{ className: "ptm__paper" }}>
-      <div className="ptm__header">
-        <div className="ptm__header-title">
-          {headerIcon[mode]}
-          <span>{headerTitle[mode]}</span>
-        </div>
-        <IconButton className="ptm__close" onClick={onClose} size="small">
-          <CloseIcon fontSize="small" />
-        </IconButton>
-      </div>
-
-      <DialogContent className="ptm__content">
+      onClose={onClose}
+      icon={headerIcon[mode]}
+      title={headerTitle[mode]}>
         {pestLoading ? (
           <SkeletonLoader />
         ) : isView ? (
           <>
-            <div className="ptm__group">
-              <p className="ptm__group-label">Pest Type Details</p>
-              <div className="ptm__field">
-                <div className="ptm__input-wrap ptm__input-wrap--disabled">
-                  <label className="ptm__label">Name</label>
+            <div className="app-modal__group">
+              <p className="app-modal__group-label">Pest Type Details</p>
+              <div className="app-modal__field">
+                <div className="app-modal__input-wrap app-modal__input-wrap--disabled">
+                  <label className="app-modal__label">Name</label>
                   <input
                     type="text"
                     value={selectedRow?.name ?? ""}
@@ -165,27 +145,25 @@ const PestTypesModal = ({ open, onClose, selectedId = null }) => {
                 </div>
               </div>
             </div>
-            <div className="ptm__footer">
+            <div className="app-modal__footer">
               <EditButton onClick={() => setMode("edit")} />
             </div>
           </>
         ) : (
           <form onSubmit={handleSubmit(onSubmit)} noValidate>
-            <div className="ptm__group">
-              <p className="ptm__group-label">Pest Type Details</p>
-              <div className="ptm__field">
+            <div className="app-modal__group">
+              <p className="app-modal__group-label">Pest Type Details</p>
+              <div className="app-modal__field">
                 <div
-                  className={`ptm__input-wrap${errors.name ? " ptm__input-wrap--error" : ""}`}>
-                  <label className="ptm__label">
+                  className={`app-modal__input-wrap${errors.name ? " app-modal__input-wrap--error" : ""}`}>
+                  <label className="app-modal__label">
                     Name
-                    <span className="ptm__required">
-                      <PushPinIcon />
-                    </span>
+                    <span className="app-modal__required">*</span>
                   </label>
                   <input type="text" {...register("name")} autoComplete="off" />
                 </div>
                 {errors.name && (
-                  <p className="ptm__error">
+                  <p className="app-modal__error">
                     <ReportProblemIcon />
                     {errors.name?.message}
                   </p>
@@ -193,7 +171,7 @@ const PestTypesModal = ({ open, onClose, selectedId = null }) => {
               </div>
             </div>
 
-            <div className="ptm__footer">
+            <div className="app-modal__footer">
               {selectedId && (
                 <BackModalButton onClick={() => setMode("view")} />
               )}
@@ -211,8 +189,7 @@ const PestTypesModal = ({ open, onClose, selectedId = null }) => {
             </div>
           </form>
         )}
-      </DialogContent>
-    </Dialog>
+      </AppModal>
   );
 };
 

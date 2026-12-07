@@ -46,7 +46,7 @@ $red-deduct: #d84040;
 
 .cobs-sr__header-icon {
   color: $accent !important;
-  font-size: 22px !important;
+  font-size: calc(22px * var(--icon-scale, 1)) !important;
 
   [data-theme="dark"] & {
     color: var(--palette-primary) !important;
@@ -478,7 +478,7 @@ $red-deduct: #d84040;
 }
 
 .cobs-sr__attach-icon {
-  font-size: 28px !important;
+  font-size: calc(28px * var(--icon-scale, 1)) !important;
   color: $border !important;
   opacity: 0.7;
 
@@ -857,7 +857,7 @@ $red-deduct: #d84040;
 
 .cobs-sr__sig-preview-header-icon {
   color: #fff !important;
-  font-size: 19px !important;
+  font-size: calc(19px * var(--icon-scale, 1)) !important;
 }
 
 .cobs-sr__sig-preview-title {

@@ -45,7 +45,7 @@ $bg-paper: #ffffff;
 
 .pest-sr__header-icon {
   color: $accent !important;
-  font-size: 22px !important;
+  font-size: calc(22px * var(--icon-scale, 1)) !important;
 
   [data-theme="dark"] & {
     color: var(--palette-primary) !important;

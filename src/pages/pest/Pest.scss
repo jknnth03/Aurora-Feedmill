@@ -76,7 +76,7 @@
     }
 
     .MuiSvgIcon-root {
-      font-size: 1rem;
+      font-size: calc(1rem * var(--icon-scale, 1));
       color: #fff;
     }
   }
@@ -124,7 +124,7 @@
   }
 
   &__export-btn-icon {
-    font-size: 1rem !important;
+    font-size: calc(1rem * var(--icon-scale, 1)) !important;
     color: #fff;
   }
 }

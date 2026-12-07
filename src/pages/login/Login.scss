@@ -194,7 +194,7 @@
     transition: color 0.2s;
 
     svg {
-      font-size: 0.85rem;
+      font-size: calc(0.85rem * var(--icon-scale, 1));
       color: $text-muted;
       transition: color 0.2s;
     }
@@ -206,7 +206,7 @@
       line-height: 0;
 
       svg {
-        font-size: 0.55rem !important;
+        font-size: calc(0.55rem * var(--icon-scale, 1)) !important;
         color: $status-error !important;
         transition: color 0.2s;
       }
@@ -243,7 +243,7 @@
     svg,
     .field-icon {
       color: $text-muted;
-      font-size: 1.1rem;
+      font-size: calc(1.1rem * var(--icon-scale, 1));
       flex-shrink: 0;
     }
 
@@ -291,7 +291,7 @@
     font-family: "Poppins", sans-serif;
 
     svg {
-      font-size: 0.78rem !important;
+      font-size: calc(0.78rem * var(--icon-scale, 1)) !important;
     }
   }
 

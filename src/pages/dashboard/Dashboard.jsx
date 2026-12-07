@@ -128,7 +128,7 @@ const baseTooltip = {
   backgroundColor: "rgba(30,20,10,0.82)",
   titleColor: "#fff",
   bodyColor: "#e0d5c8",
-  borderColor: "rgba(243,121,37,0.35)",
+  borderColor: "color-mix(in srgb, var(--palette-primary, #f37925) 35%, transparent)",
   borderWidth: 1,
   padding: 10,
   cornerRadius: 8,

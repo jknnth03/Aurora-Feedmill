@@ -71,11 +71,11 @@
   &__header-icon {
     display: inline-flex;
     align-items: center;
-    font-size: 1.1rem;
+    font-size: calc(1.1rem * var(--icon-scale, 1));
     color: $primary-main;
 
     svg {
-      font-size: 1.1rem;
+      font-size: calc(1.1rem * var(--icon-scale, 1));
     }
 
     [data-theme="dark"] & {

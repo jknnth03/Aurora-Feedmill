@@ -43,7 +43,7 @@ $bg-paper: #ffffff;
 
 .cobs-sig__header-icon {
   color: #fff !important;
-  font-size: 20px !important;
+  font-size: calc(20px * var(--icon-scale, 1)) !important;
 }
 
 .cobs-sig__header-title {

@@ -1,6 +1,6 @@
 import { useState } from "react";
-import { useRememberQueryParams } from "../../../hooks/useRememberQueryParams";
-import useDebounce from "../../../hooks/useDebounce";
+import useListPage from "../../../hooks/useListPage";
+import useArchiveRestore from "../../../hooks/useArchiveRestore";
 import PersonAddIcon from "@mui/icons-material/PersonAdd";
 import AddIcon from "@mui/icons-material/Add";
 import PageContainer from "../../../reusable-components/page-container/PageContainer";
@@ -41,27 +41,32 @@ const COLUMNS = [
 ];
 
 const Users = () => {
-  const [page, setPage] = useState(1);
-  const [rowsPerPage, setRowsPerPage] = useState(10);
-  const [sortBy, setSortBy] = useState(null);
-  const [sortOrder, setSortOrder] = useState("asc");
-  const [queryParams, setQueryParams, , resetAfterArchive, resetAfterRestore] =
-    useRememberQueryParams();
-  const showArchived = queryParams.status === "inactive";
-  const search = queryParams.search ?? "";
-  const debouncedSearch = useDebounce(search, 500);
-  const [modalOpen, setModalOpen] = useState(false);
-  const [selectedId, setSelectedId] = useState(null);
-  const [confirmOpen, setConfirmOpen] = useState(false);
-  const [toArchive, setToArchive] = useState(null);
-  const [restoreConfirmOpen, setRestoreConfirmOpen] = useState(false);
-  const [toRestore, setToRestore] = useState(null);
+  const {
+    page,
+    setPage,
+    rowsPerPage,
+    sortBy,
+    sortOrder,
+    showArchived,
+    search,
+    debouncedSearch,
+    currentStatus,
+    resetAfterArchive,
+    resetAfterRestore,
+    handleSort,
+    handleRowsPerPage,
+    handleSearch,
+    toggleArchived,
+    modalOpen,
+    selectedId,
+    handleAdd,
+    handleRowClick,
+    handleClose,
+  } = useListPage();
   const [resetPasswordConfirmOpen, setResetPasswordConfirmOpen] =
     useState(false);
   const [toResetPassword, setToResetPassword] = useState(null);
   const [isResettingPassword, setIsResettingPassword] = useState(false);
-
-  const currentStatus = showArchived ? "inactive" : "active";
 
   const { data, isFetching, error } = useGetUsersQuery({
     status: currentStatus,
@@ -70,73 +75,27 @@ const Users = () => {
     per_page: rowsPerPage,
   });
   const [archiveUser, { isLoading: isArchiving }] = useArchiveUserMutation();
+
+  const {
+    toArchive,
+    confirmOpen,
+    handleArchiveClick,
+    closeArchive,
+    handleConfirmArchive,
+    toRestore,
+    restoreConfirmOpen,
+    handleRestoreClick,
+    closeRestore,
+    handleConfirmRestore,
+  } = useArchiveRestore(archiveUser, "User", {
+    onArchived: resetAfterArchive,
+    onRestored: resetAfterRestore,
+  });
   const [resetPassword] = useResetPasswordMutation();
 
   const is404 = error?.status === 404;
   const tableData = data?.data ?? [];
   const total = data?.total ?? 0;
-
-  const handleSort = (key, order) => {
-    setSortBy(key);
-    setSortOrder(order);
-    setPage(1);
-  };
-  const handleRowsPerPage = (val) => {
-    setRowsPerPage(val);
-    setPage(1);
-  };
-  const handleSearch = (val) => {
-    setQueryParams({ search: val || null }, { retain: true });
-    setPage(1);
-  };
-
-  const handleRestoreClick = (row) => {
-    setToRestore(row);
-    setRestoreConfirmOpen(true);
-  };
-  const handleConfirmRestore = async () => {
-    try {
-      await archiveUser(toRestore.id).unwrap();
-      window.__snackbar__?.enqueueSnackbar("User restored successfully.", {
-        variant: "success",
-      });
-      setRestoreConfirmOpen(false);
-      setToRestore(null);
-      resetAfterRestore();
-    } catch (err) {
-      console.error("Restore failed:", err);
-    }
-  };
-
-  const handleAdd = () => {
-    setSelectedId(null);
-    setModalOpen(true);
-  };
-  const handleRowClick = (row) => {
-    setSelectedId(row.id);
-    setModalOpen(true);
-  };
-  const handleClose = () => {
-    setModalOpen(false);
-    setSelectedId(null);
-  };
-  const handleArchiveClick = (row) => {
-    setToArchive(row);
-    setConfirmOpen(true);
-  };
-  const handleConfirmArchive = async () => {
-    try {
-      await archiveUser(toArchive.id).unwrap();
-      window.__snackbar__?.enqueueSnackbar("User archived successfully.", {
-        variant: "success",
-      });
-      setConfirmOpen(false);
-      setToArchive(null);
-      resetAfterArchive();
-    } catch (err) {
-      console.error("Archive failed:", err);
-    }
-  };
 
   const handleResetPasswordClick = (row) => {
     setToResetPassword(row);
@@ -176,13 +135,7 @@ const Users = () => {
           <>
             <ArchivedButton
               active={showArchived}
-              onClick={() => {
-                setQueryParams(
-                  { status: showArchived ? "active" : "inactive" },
-                  { retain: true },
-                );
-                setPage(1);
-              }}
+              onClick={toggleArchived}
             />
             <TableSearchField
               value={search}
@@ -227,10 +180,7 @@ const Users = () => {
 
       <ConfirmDialog
         open={confirmOpen}
-        onClose={() => {
-          setConfirmOpen(false);
-          setToArchive(null);
-        }}
+        onClose={closeArchive}
         onConfirm={handleConfirmArchive}
         isLoading={isArchiving}
         title="Archive User"
@@ -239,10 +189,7 @@ const Users = () => {
 
       <ConfirmDialog
         open={restoreConfirmOpen}
-        onClose={() => {
-          setRestoreConfirmOpen(false);
-          setToRestore(null);
-        }}
+        onClose={closeRestore}
         onConfirm={handleConfirmRestore}
         isLoading={isArchiving}
         title="Restore User"

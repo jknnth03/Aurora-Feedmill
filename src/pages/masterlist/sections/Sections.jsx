@@ -1,5 +1,5 @@
-import { useRememberQueryParams } from "../../../hooks/useRememberQueryParams";
-import useDebounce from "../../../hooks/useDebounce";
+import useListPage from "../../../hooks/useListPage";
+import useArchiveRestore from "../../../hooks/useArchiveRestore";
 import ViewListIcon from "@mui/icons-material/ViewList";
 import AddIcon from "@mui/icons-material/Add";
 import PageContainer from "../../../reusable-components/page-container/PageContainer";
@@ -17,7 +17,6 @@ import {
 import ConfirmDialog from "../../../reusable-components/comfirm-dialog/ConfirmDialog";
 import RowMenu from "../../../reusable-components/row-menu/RowMenu";
 import SectionsModal from "./SectionsModal";
-import { useState } from "react";
 import "./Sections.scss";
 
 const COLUMNS = [
@@ -26,23 +25,28 @@ const COLUMNS = [
 ];
 
 const Sections = () => {
-  const [page, setPage] = useState(1);
-  const [rowsPerPage, setRowsPerPage] = useState(10);
-  const [sortBy, setSortBy] = useState(null);
-  const [sortOrder, setSortOrder] = useState("asc");
-  const [queryParams, setQueryParams, , resetAfterArchive, resetAfterRestore] =
-    useRememberQueryParams();
-  const showArchived = queryParams.status === "inactive";
-  const search = queryParams.search ?? "";
-  const debouncedSearch = useDebounce(search, 500);
-  const [modalOpen, setModalOpen] = useState(false);
-  const [selectedId, setSelectedId] = useState(null); // ← changed from selectedRow
-  const [confirmOpen, setConfirmOpen] = useState(false);
-  const [toArchive, setToArchive] = useState(null);
-  const [restoreConfirmOpen, setRestoreConfirmOpen] = useState(false);
-  const [toRestore, setToRestore] = useState(null);
-
-  const currentStatus = showArchived ? "inactive" : "active";
+  const {
+    page,
+    setPage,
+    rowsPerPage,
+    sortBy,
+    sortOrder,
+    showArchived,
+    search,
+    debouncedSearch,
+    currentStatus,
+    resetAfterArchive,
+    resetAfterRestore,
+    handleSort,
+    handleRowsPerPage,
+    handleSearch,
+    toggleArchived,
+    modalOpen,
+    selectedId,
+    handleAdd,
+    handleRowClick,
+    handleClose,
+  } = useListPage();
 
   const { data, isFetching, error } = useGetSectionsQuery({
     status: currentStatus,
@@ -53,71 +57,25 @@ const Sections = () => {
   const [archiveSection, { isLoading: isArchiving }] =
     useArchiveSectionMutation();
 
+  const {
+    toArchive,
+    confirmOpen,
+    handleArchiveClick,
+    closeArchive,
+    handleConfirmArchive,
+    toRestore,
+    restoreConfirmOpen,
+    handleRestoreClick,
+    closeRestore,
+    handleConfirmRestore,
+  } = useArchiveRestore(archiveSection, "Section", {
+    onArchived: resetAfterArchive,
+    onRestored: resetAfterRestore,
+  });
+
   const is404 = error?.status === 404;
   const tableData = data?.data ?? [];
   const total = data?.total ?? 0;
-
-  const handleSort = (key, order) => {
-    setSortBy(key);
-    setSortOrder(order);
-    setPage(1);
-  };
-  const handleRowsPerPage = (val) => {
-    setRowsPerPage(val);
-    setPage(1);
-  };
-  const handleSearch = (val) => {
-    setQueryParams({ search: val || null }, { retain: true });
-    setPage(1);
-  };
-
-  const handleRestoreClick = (row) => {
-    setToRestore(row);
-    setRestoreConfirmOpen(true);
-  };
-  const handleConfirmRestore = async () => {
-    try {
-      await archiveSection(toRestore.id).unwrap();
-      window.__snackbar__?.enqueueSnackbar("Section restored successfully.", {
-        variant: "success",
-      });
-      setRestoreConfirmOpen(false);
-      setToRestore(null);
-      resetAfterRestore();
-    } catch (err) {
-      console.error("Restore failed:", err);
-    }
-  };
-
-  const handleAdd = () => {
-    setSelectedId(null); // ← changed
-    setModalOpen(true);
-  };
-  const handleRowClick = (row) => {
-    setSelectedId(row.id); // ← changed
-    setModalOpen(true);
-  };
-  const handleClose = () => {
-    setModalOpen(false);
-    setSelectedId(null); // ← changed
-  };
-  const handleArchiveClick = (row) => {
-    setToArchive(row);
-    setConfirmOpen(true);
-  };
-  const handleConfirmArchive = async () => {
-    try {
-      await archiveSection(toArchive.id).unwrap();
-      window.__snackbar__?.enqueueSnackbar("Section archived successfully.", {
-        variant: "success",
-      });
-      setConfirmOpen(false);
-      setToArchive(null);
-      resetAfterArchive();
-    } catch (err) {
-      console.error("Archive failed:", err);
-    }
-  };
 
   return (
     <>
@@ -137,13 +95,7 @@ const Sections = () => {
           <>
             <ArchivedButton
               active={showArchived}
-              onClick={() => {
-                setQueryParams(
-                  { status: showArchived ? "active" : "inactive" },
-                  { retain: true },
-                );
-                setPage(1);
-              }}
+              onClick={toggleArchived}
             />
             <TableSearchField
               value={search}
@@ -187,10 +139,7 @@ const Sections = () => {
 
       <ConfirmDialog
         open={confirmOpen}
-        onClose={() => {
-          setConfirmOpen(false);
-          setToArchive(null);
-        }}
+        onClose={closeArchive}
         onConfirm={handleConfirmArchive}
         isLoading={isArchiving}
         title="Archive Section"
@@ -199,10 +148,7 @@ const Sections = () => {
 
       <ConfirmDialog
         open={restoreConfirmOpen}
-        onClose={() => {
-          setRestoreConfirmOpen(false);
-          setToRestore(null);
-        }}
+        onClose={closeRestore}
         onConfirm={handleConfirmRestore}
         isLoading={isArchiving}
         title="Restore Section"

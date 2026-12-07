@@ -9,9 +9,10 @@ const PageContainer = ({
   actions,
   children,
   pagination,
+  className = "",
 }) => {
   return (
-    <div className="page-container">
+    <div className={`page-container${className ? ` ${className}` : ""}`}>
       {(title || actions) && (
         <div
           className={`page-container__header${!title && actions ? " page-container__header--centered" : ""}`}>

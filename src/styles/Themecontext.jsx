@@ -5,6 +5,7 @@ import {
   initChipColors,
   dispatchChipChange,
 } from "../components/accountmenu/ChipColorPickerUtils";
+import { initDisplaySize } from "../utils/displaySize";
 
 const ThemeContext = createContext();
 
@@ -29,6 +30,7 @@ export const ThemeProvider = ({ children }) => {
     initPalette();
     initTextColors();
     initChipColors();
+    initDisplaySize();
   }, []);
 
   const toggleTheme = () => setIsDark((p) => !p);

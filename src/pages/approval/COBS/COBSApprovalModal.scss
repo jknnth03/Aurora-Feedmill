@@ -54,7 +54,7 @@ $bg-paper: #ffffff;
 
 .cobsam__header-icon {
   color: $accent !important;
-  font-size: 22px !important;
+  font-size: calc(22px * var(--icon-scale, 1)) !important;
 
   [data-theme="dark"] & {
     color: var(--palette-primary) !important;
@@ -394,7 +394,7 @@ $bg-paper: #ffffff;
 }
 
 .cobsam__attach-icon {
-  font-size: 28px !important;
+  font-size: calc(28px * var(--icon-scale, 1)) !important;
   color: $border !important;
   opacity: 0.7;
 
@@ -797,7 +797,7 @@ $bg-paper: #ffffff;
 
 .cobsam__sig-preview-header-icon {
   color: #fff !important;
-  font-size: 19px !important;
+  font-size: calc(19px * var(--icon-scale, 1)) !important;
 }
 
 .cobsam__sig-preview-title {

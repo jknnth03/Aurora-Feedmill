@@ -1,9 +1,27 @@
 import { createSlice } from "@reduxjs/toolkit";
 
+const toStateUser = (user) => ({
+  ...user,
+  access_permissions: user?.role?.permissions || [],
+  role_name: user?.role?.name || null,
+});
+
+// Restore the saved user on page refresh so permissions are not empty
+const loadStoredUser = () => {
+  try {
+    const stored = JSON.parse(localStorage.getItem("user"));
+    return stored ? toStateUser(stored) : null;
+  } catch {
+    return null;
+  }
+};
+
+const storedToken = localStorage.getItem("token");
+
 const initialState = {
-  user: null,
-  token: localStorage.getItem("token"),
-  isAuthenticated: false,
+  user: storedToken ? loadStoredUser() : null,
+  token: storedToken,
+  isAuthenticated: Boolean(storedToken),
   isLoggingOut: false,
 };
 
@@ -13,11 +31,7 @@ const authSlice = createSlice({
   reducers: {
     setCredentials: (state, action) => {
       const { user, token } = action.payload;
-      state.user = {
-        ...user,
-        access_permissions: user.role?.permissions || [],
-        role_name: user.role?.name || null,
-      };
+      state.user = toStateUser(user);
       state.token = token;
       state.isAuthenticated = true;
       state.isLoggingOut = false;

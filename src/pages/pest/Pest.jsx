@@ -1,10 +1,12 @@
 import { useState } from "react";
+import { useDispatch } from "react-redux";
 import dayjs from "dayjs";
 import ChevronLeftIcon from "@mui/icons-material/ChevronLeft";
 import ChevronRightIcon from "@mui/icons-material/ChevronRight";
 import FileDownloadIcon from "@mui/icons-material/FileDownload";
 import IconButton from "@mui/material/IconButton";
 import Tooltip from "@mui/material/Tooltip";
+import { apiSlice } from "../../app/apiSlice";
 import { useRememberQueryParams } from "../../hooks/useRememberQueryParams";
 import useDebounce from "../../hooks/useDebounce";
 import PageContainer from "../../reusable-components/page-container/PageContainer";
@@ -221,6 +223,7 @@ const RemarksCell = ({ value }) => {
 };
 
 const PestPage = () => {
+  const dispatch = useDispatch();
   const [page, setPage] = useState(1);
   const [rowsPerPage, setRowsPerPage] = useState(10);
   const [sortBy, setSortBy] = useState(null);
@@ -280,6 +283,8 @@ const PestPage = () => {
   const handleRefetchAll = () => {
     refetch();
     refetchReturned();
+    // Refresh the sidebar "returned" badge (goes away when count is 0)
+    dispatch(apiSlice.util.invalidateTags(["ReturnedCount"]));
   };
 
   const handleRowClick = (row) => {

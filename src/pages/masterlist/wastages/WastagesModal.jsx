@@ -2,14 +2,9 @@ import { useEffect, useState } from "react";
 import { useForm } from "react-hook-form";
 import { yupResolver } from "@hookform/resolvers/yup";
 import * as yup from "yup";
-import Dialog from "@mui/material/Dialog";
-import DialogContent from "@mui/material/DialogContent";
-import IconButton from "@mui/material/IconButton";
-import CloseIcon from "@mui/icons-material/Close";
 import TuneIcon from "@mui/icons-material/Tune";
 import EditIcon from "@mui/icons-material/Edit";
 import RemoveRedEyeIcon from "@mui/icons-material/RemoveRedEye";
-import PushPinIcon from "@mui/icons-material/PushPin";
 import ReportProblemIcon from "@mui/icons-material/ReportProblem";
 import {
   SaveButton,
@@ -22,6 +17,7 @@ import {
   useUpdateWastageMutation,
 } from "../../../features/api/masterlist/wastagesApi";
 import "./WastagesModal.scss";
+import AppModal from "../../../reusable-components/app-modal/AppModal";
 
 const schema = yup.object({
   name: yup.string().required("Name is required"),
@@ -104,9 +100,9 @@ const WastagesModal = ({ open, onClose, selectedId = null }) => {
   };
 
   const headerIcon = {
-    add: <TuneIcon className="wm__header-icon" />,
-    view: <RemoveRedEyeIcon className="wm__header-icon" />,
-    edit: <EditIcon className="wm__header-icon" />,
+    add: <TuneIcon className="app-modal__header-icon" />,
+    view: <RemoveRedEyeIcon className="app-modal__header-icon" />,
+    edit: <EditIcon className="app-modal__header-icon" />,
   };
 
   const headerTitle = {
@@ -118,36 +114,20 @@ const WastagesModal = ({ open, onClose, selectedId = null }) => {
   const isView = mode === "view";
 
   return (
-    <Dialog
+    <AppModal
       open={open}
-      onClose={(e, reason) => {
-        if (reason === "backdropClick") return;
-        onClose();
-      }}
-      disableEscapeKeyDown
-      maxWidth="xs"
-      fullWidth
-      PaperProps={{ className: "wm__paper" }}>
-      <div className="wm__header">
-        <div className="wm__header-title">
-          {headerIcon[mode]}
-          <span>{headerTitle[mode]}</span>
-        </div>
-        <IconButton className="wm__close" onClick={onClose} size="small">
-          <CloseIcon fontSize="small" />
-        </IconButton>
-      </div>
-
-      <DialogContent className="wm__content">
+      onClose={onClose}
+      icon={headerIcon[mode]}
+      title={headerTitle[mode]}>
         {wastageLoading ? (
           <SkeletonLoader />
         ) : isView ? (
           <>
-            <div className="wm__group">
-              <p className="wm__group-label">Wastage Details</p>
-              <div className="wm__field">
-                <div className="wm__input-wrap wm__input-wrap--disabled">
-                  <label className="wm__label">Name</label>
+            <div className="app-modal__group">
+              <p className="app-modal__group-label">Wastage Details</p>
+              <div className="app-modal__field">
+                <div className="app-modal__input-wrap app-modal__input-wrap--disabled">
+                  <label className="app-modal__label">Name</label>
                   <input
                     type="text"
                     value={selectedRow?.name ?? ""}
@@ -157,27 +137,25 @@ const WastagesModal = ({ open, onClose, selectedId = null }) => {
                 </div>
               </div>
             </div>
-            <div className="wm__footer">
+            <div className="app-modal__footer">
               <EditButton onClick={() => setMode("edit")} />
             </div>
           </>
         ) : (
           <form onSubmit={handleSubmit(onSubmit)} noValidate>
-            <div className="wm__group">
-              <p className="wm__group-label">Wastage Details</p>
-              <div className="wm__field">
+            <div className="app-modal__group">
+              <p className="app-modal__group-label">Wastage Details</p>
+              <div className="app-modal__field">
                 <div
-                  className={`wm__input-wrap${errors.name ? " wm__input-wrap--error" : ""}`}>
-                  <label className="wm__label">
+                  className={`app-modal__input-wrap${errors.name ? " app-modal__input-wrap--error" : ""}`}>
+                  <label className="app-modal__label">
                     Name
-                    <span className="wm__required">
-                      <PushPinIcon />
-                    </span>
+                    <span className="app-modal__required">*</span>
                   </label>
                   <input type="text" {...register("name")} autoComplete="off" />
                 </div>
                 {errors.name && (
-                  <p className="wm__error">
+                  <p className="app-modal__error">
                     <ReportProblemIcon />
                     {errors.name?.message}
                   </p>
@@ -185,7 +163,7 @@ const WastagesModal = ({ open, onClose, selectedId = null }) => {
               </div>
             </div>
 
-            <div className="wm__footer">
+            <div className="app-modal__footer">
               {selectedId && (
                 <BackModalButton onClick={() => setMode("view")} />
               )}
@@ -203,8 +181,7 @@ const WastagesModal = ({ open, onClose, selectedId = null }) => {
             </div>
           </form>
         )}
-      </DialogContent>
-    </Dialog>
+      </AppModal>
   );
 };
 

@@ -2,14 +2,9 @@ import { useEffect, useState } from "react";
 import { useForm } from "react-hook-form";
 import { yupResolver } from "@hookform/resolvers/yup";
 import * as yup from "yup";
-import Dialog from "@mui/material/Dialog";
-import DialogContent from "@mui/material/DialogContent";
-import IconButton from "@mui/material/IconButton";
-import CloseIcon from "@mui/icons-material/Close";
 import TuneIcon from "@mui/icons-material/Tune";
 import EditIcon from "@mui/icons-material/Edit";
 import RemoveRedEyeIcon from "@mui/icons-material/RemoveRedEye";
-import PushPinIcon from "@mui/icons-material/PushPin";
 import ReportProblemIcon from "@mui/icons-material/ReportProblem";
 import {
   SaveButton,
@@ -22,6 +17,7 @@ import {
   useUpdateScoreMutation,
 } from "../../../features/api/masterlist/scoresApi";
 import "./ScoresModal.scss";
+import AppModal from "../../../reusable-components/app-modal/AppModal";
 
 const schema = yup.object({
   score: yup
@@ -118,9 +114,9 @@ const ScoresModal = ({ open, onClose, selectedId = null }) => {
   };
 
   const headerIcon = {
-    add: <TuneIcon className="sm__header-icon" />,
-    view: <RemoveRedEyeIcon className="sm__header-icon" />,
-    edit: <EditIcon className="sm__header-icon" />,
+    add: <TuneIcon className="app-modal__header-icon" />,
+    view: <RemoveRedEyeIcon className="app-modal__header-icon" />,
+    edit: <EditIcon className="app-modal__header-icon" />,
   };
 
   const headerTitle = {
@@ -132,36 +128,20 @@ const ScoresModal = ({ open, onClose, selectedId = null }) => {
   const isView = mode === "view";
 
   return (
-    <Dialog
+    <AppModal
       open={open}
-      onClose={(e, reason) => {
-        if (reason === "backdropClick") return;
-        onClose();
-      }}
-      disableEscapeKeyDown
-      maxWidth="xs"
-      fullWidth
-      PaperProps={{ className: "sm__paper" }}>
-      <div className="sm__header">
-        <div className="sm__header-title">
-          {headerIcon[mode]}
-          <span>{headerTitle[mode]}</span>
-        </div>
-        <IconButton className="sm__close" onClick={onClose} size="small">
-          <CloseIcon fontSize="small" />
-        </IconButton>
-      </div>
-
-      <DialogContent className="sm__content">
+      onClose={onClose}
+      icon={headerIcon[mode]}
+      title={headerTitle[mode]}>
         {scoreLoading ? (
           <SkeletonLoader />
         ) : isView ? (
           <>
-            <div className="sm__group">
-              <p className="sm__group-label">Score Details</p>
-              <div className="sm__field" style={{ marginBottom: 14 }}>
-                <div className="sm__input-wrap sm__input-wrap--disabled">
-                  <label className="sm__label">Score</label>
+            <div className="app-modal__group">
+              <p className="app-modal__group-label">Score Details</p>
+              <div className="app-modal__field" style={{ marginBottom: 14 }}>
+                <div className="app-modal__input-wrap app-modal__input-wrap--disabled">
+                  <label className="app-modal__label">Score</label>
                   <input
                     type="text"
                     value={selectedRow?.score ?? ""}
@@ -170,9 +150,9 @@ const ScoresModal = ({ open, onClose, selectedId = null }) => {
                   />
                 </div>
               </div>
-              <div className="sm__field">
-                <div className="sm__input-wrap sm__input-wrap--disabled">
-                  <label className="sm__label">Rating</label>
+              <div className="app-modal__field">
+                <div className="app-modal__input-wrap app-modal__input-wrap--disabled">
+                  <label className="app-modal__label">Rating</label>
                   <input
                     type="text"
                     value={selectedRow?.rating ?? ""}
@@ -182,23 +162,21 @@ const ScoresModal = ({ open, onClose, selectedId = null }) => {
                 </div>
               </div>
             </div>
-            <div className="sm__footer">
+            <div className="app-modal__footer">
               <EditButton onClick={() => setMode("edit")} />
             </div>
           </>
         ) : (
           <form onSubmit={handleSubmit(onSubmit)} noValidate>
-            <div className="sm__group">
-              <p className="sm__group-label">Score Details</p>
+            <div className="app-modal__group">
+              <p className="app-modal__group-label">Score Details</p>
 
-              <div className="sm__field" style={{ marginBottom: 14 }}>
+              <div className="app-modal__field" style={{ marginBottom: 14 }}>
                 <div
-                  className={`sm__input-wrap${errors.score ? " sm__input-wrap--error" : ""}`}>
-                  <label className="sm__label">
+                  className={`app-modal__input-wrap${errors.score ? " app-modal__input-wrap--error" : ""}`}>
+                  <label className="app-modal__label">
                     Score
-                    <span className="sm__required">
-                      <PushPinIcon />
-                    </span>
+                    <span className="app-modal__required">*</span>
                   </label>
                   <input
                     type="number"
@@ -207,21 +185,19 @@ const ScoresModal = ({ open, onClose, selectedId = null }) => {
                   />
                 </div>
                 {errors.score && (
-                  <p className="sm__error">
+                  <p className="app-modal__error">
                     <ReportProblemIcon />
                     {errors.score?.message}
                   </p>
                 )}
               </div>
 
-              <div className="sm__field">
+              <div className="app-modal__field">
                 <div
-                  className={`sm__input-wrap${errors.rating ? " sm__input-wrap--error" : ""}`}>
-                  <label className="sm__label">
+                  className={`app-modal__input-wrap${errors.rating ? " app-modal__input-wrap--error" : ""}`}>
+                  <label className="app-modal__label">
                     Rating
-                    <span className="sm__required">
-                      <PushPinIcon />
-                    </span>
+                    <span className="app-modal__required">*</span>
                   </label>
                   <input
                     type="number"
@@ -230,7 +206,7 @@ const ScoresModal = ({ open, onClose, selectedId = null }) => {
                   />
                 </div>
                 {errors.rating && (
-                  <p className="sm__error">
+                  <p className="app-modal__error">
                     <ReportProblemIcon />
                     {errors.rating?.message}
                   </p>
@@ -238,7 +214,7 @@ const ScoresModal = ({ open, onClose, selectedId = null }) => {
               </div>
             </div>
 
-            <div className="sm__footer">
+            <div className="app-modal__footer">
               {selectedId && (
                 <BackModalButton onClick={() => setMode("view")} />
               )}
@@ -256,8 +232,7 @@ const ScoresModal = ({ open, onClose, selectedId = null }) => {
             </div>
           </form>
         )}
-      </DialogContent>
-    </Dialog>
+      </AppModal>
   );
 };
 

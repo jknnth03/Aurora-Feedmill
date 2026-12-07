@@ -43,7 +43,7 @@
   }
 
   &__header-icon {
-    font-size: 1.1rem !important;
+    font-size: calc(1.1rem * var(--icon-scale, 1)) !important;
     color: $primary-main;
 
     [data-theme="dark"] & {

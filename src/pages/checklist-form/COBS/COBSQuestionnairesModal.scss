@@ -35,7 +35,7 @@
   }
 
   &__header-icon {
-    font-size: 1.1rem !important;
+    font-size: calc(1.1rem * var(--icon-scale, 1)) !important;
     color: $primary-main;
 
     [data-theme="dark"] & {
@@ -385,7 +385,7 @@
     margin-left: 2px;
 
     svg {
-      font-size: 0.5rem !important;
+      font-size: calc(0.5rem * var(--icon-scale, 1)) !important;
       color: $status-error !important;
     }
   }
@@ -801,7 +801,7 @@
     font-family: "Poppins", sans-serif;
 
     svg {
-      font-size: 0.72rem !important;
+      font-size: calc(0.72rem * var(--icon-scale, 1)) !important;
     }
   }
 
@@ -908,7 +908,7 @@
     margin-left: 2px;
 
     svg {
-      font-size: 0.5rem !important;
+      font-size: calc(0.5rem * var(--icon-scale, 1)) !important;
       color: $status-error !important;
     }
   }
@@ -930,7 +930,7 @@
     color: $text-muted;
 
     svg {
-      font-size: 1.2rem !important;
+      font-size: calc(1.2rem * var(--icon-scale, 1)) !important;
     }
   }
 

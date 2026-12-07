@@ -18,6 +18,10 @@ const ConfirmDialog = ({
   remarksLabel = "Remarks",
   remarksPlaceholder = "Enter remarks",
   remarksRequired = false,
+  // Optional: block the confirm button (e.g. until a required field is filled)
+  confirmDisabled = false,
+  // Optional extra content shown under the message
+  children,
 }) => {
   const [remarks, setRemarks] = useState("");
   const [remarksError, setRemarksError] = useState(false);
@@ -45,7 +49,7 @@ const ConfirmDialog = ({
       onClose={onClose}
       maxWidth="xs"
       fullWidth
-      PaperProps={{ className: "cd__paper" }}>
+      slotProps={{ paper: { className: "cd__paper" } }}>
       <DialogContent className="cd__content">
         <div className="cd__icon-wrap">
           <WarningAmberIcon className="cd__icon" />
@@ -53,6 +57,8 @@ const ConfirmDialog = ({
 
         <h3 className="cd__title">{title}</h3>
         {message && <p className="cd__message">{message}</p>}
+
+        {children && <div className="cd__extra">{children}</div>}
 
         {showRemarksField && (
           <div className="cd__remarks-field">
@@ -91,7 +97,7 @@ const ConfirmDialog = ({
           <button
             className={`cd__confirm-btn cd__confirm-btn--${confirmVariant}`}
             onClick={handleConfirmClick}
-            disabled={isLoading}>
+            disabled={isLoading || confirmDisabled}>
             {isLoading ? "Processing..." : confirmLabel}
           </button>
         </div>
