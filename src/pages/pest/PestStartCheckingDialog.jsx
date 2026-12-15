@@ -924,7 +924,7 @@ const PestStartCheckingDialog = ({
                             </th>
                           );
                         })}
-                        {otherObsItems.map((item, itemIdx) =>
+                        {otherObsItems.map((item) =>
                           item.sub_items?.map((sub, subIdx) => {
                             const isLastSub =
                               subIdx === item.sub_items.length - 1;
@@ -1012,7 +1012,7 @@ const PestStartCheckingDialog = ({
                                 </td>
                               );
                             })}
-                            {otherObsItems.map((item, itemIdx) =>
+                            {otherObsItems.map((item) =>
                               item.sub_items?.map((sub, subIdx) => {
                                 const obsKey = `${area.name}__${item.name}`;
                                 const errorKey = `obs__${area.name}__${item.name}`;

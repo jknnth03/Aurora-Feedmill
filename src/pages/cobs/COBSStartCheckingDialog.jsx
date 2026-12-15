@@ -248,7 +248,6 @@ const validateForm = async (isCompleted, formState) => {
     startAt,
     temporalAudit,
     goodPoints,
-    othersRemarks,
     evaluatee,
     evaluateeSignature,
     requireEvaluateeSignature,

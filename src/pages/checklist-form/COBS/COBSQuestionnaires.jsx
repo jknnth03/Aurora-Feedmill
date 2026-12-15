@@ -109,10 +109,6 @@ const COBSQuestionnaires = () => {
     setRowsPerPage(val);
     setPage(1);
   };
-  const handleSearch = (val) => {
-    setQueryParams({ search: val || null }, { retain: true });
-    setPage(1);
-  };
 
   const handleRestoreClick = (row) => {
     setToRestore(row);

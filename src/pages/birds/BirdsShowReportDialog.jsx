@@ -20,7 +20,7 @@ const getStepAssignee = (entry, type, index = 0) => {
   return steps[index]?.assignees?.[0] ?? null;
 };
 
-const BirdsShowReportDialog = ({ open, onClose, reportData, onRefetch }) => {
+const BirdsShowReportDialog = ({ open, onClose, reportData }) => {
   const [frozenData, setFrozenData] = useState(null);
 
   useEffect(() => {

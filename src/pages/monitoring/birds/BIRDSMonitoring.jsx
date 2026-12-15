@@ -16,7 +16,6 @@ import {
   useChipColors,
 } from "../../../components/accountmenu/Chipcolorpickerutils";
 import BIRDSMonitoringModal from "./BIRDSMonitoringModal";
-import { exportBirdsToExcel } from "../../../pages/birds/exportBirdsToExcel";
 import "../../../pages/birds/Birds.scss";
 
 const COLUMNS = [
@@ -182,6 +181,9 @@ const BIRDSMonitoring = () => {
     if (isExporting || !data) return;
     setIsExporting(true);
     try {
+      const { exportBirdsToExcel } = await import(
+        "../../../pages/birds/exportBirdsToExcel"
+      );
       await exportBirdsToExcel(
         data,
         currentMonth.startOf("month").format("YYYY-MM-DD"),

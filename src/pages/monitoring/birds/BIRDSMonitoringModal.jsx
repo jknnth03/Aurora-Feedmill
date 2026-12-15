@@ -22,6 +22,7 @@ import BIRDSMonitoringStartCheckingDialog from "./BIRDSMonitoringStartCheckingDi
 import BirdsShowReportDialog from "../../birds/BirdsShowReportDialog";
 import BirdsAcknowledgementTimelineDialog from "../../birds/BirdsAcknowledgementTimelineDialog";
 import "../../birds/Birds.scss";
+import "../../birds/BirdsModal.scss";
 
 const MONTHS = [
   "January",

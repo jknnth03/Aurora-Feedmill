@@ -22,7 +22,6 @@ import {
   useChipColors,
 } from "../../components/accountmenu/Chipcolorpickerutils";
 import COBSModal from "./COBSModal";
-import { exportCobsToExcel } from "./exportCobsToExcel";
 import "./COBS.scss";
 
 const COLUMNS = [
@@ -285,6 +284,9 @@ const COBS = () => {
       } catch (reportErr) {
         console.error("[COBS] report fetch ERROR", reportErr);
       }
+      const { exportCobsToExcel } = await import(
+        "./exportCobsToExcel"
+      );
       const exported = await exportCobsToExcel(
         report,
         currentMonth.startOf("month").format("YYYY-MM-DD"),

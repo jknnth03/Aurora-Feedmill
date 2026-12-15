@@ -4,7 +4,7 @@ import { initTextColors } from "../components/accountmenu/TextColorPickerDialog"
 import {
   initChipColors,
   dispatchChipChange,
-} from "../components/accountmenu/ChipColorPickerUtils";
+} from "../components/accountmenu/Chipcolorpickerutils";
 import { initDisplaySize } from "../utils/displaySize";
 
 const ThemeContext = createContext();

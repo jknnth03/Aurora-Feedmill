@@ -3,7 +3,7 @@ import { useDispatch } from "react-redux";
 import { useSnackbar } from "notistack";
 import { useForm } from "react-hook-form";
 import { yupResolver } from "@hookform/resolvers/yup";
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import PersonIcon from "@mui/icons-material/Person";
 import LockOutlinedIcon from "@mui/icons-material/LockOutlined";
 import VisibilityOffOutlinedIcon from "@mui/icons-material/VisibilityOffOutlined";
@@ -14,6 +14,7 @@ import AuroraIcon from "../../assets/aurora.svg";
 import LoginIllustration from "../../assets/login-illustration.jpg";
 import "./Login.scss";
 import { setCredentials } from "../../app/authSlice";
+import { apiSlice } from "../../app/apiSlice";
 import { loginSchema } from "./loginSchema";
 import { useLoginMutation } from "../../features/api/login/loginApiSlice";
 
@@ -39,6 +40,11 @@ const Login = () => {
   const { enqueueSnackbar } = useSnackbar();
   const [login, { isLoading }] = useLoginMutation();
   const [showPass, setShowPass] = useState(false);
+
+  // Drop data loaded by the previous user on this computer
+  useEffect(() => {
+    dispatch(apiSlice.util.resetApiState());
+  }, [dispatch]);
 
   const {
     register,

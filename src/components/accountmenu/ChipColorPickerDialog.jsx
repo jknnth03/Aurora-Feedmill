@@ -14,7 +14,7 @@ import {
   applyChipColor,
   initChipColors,
   dispatchChipChange,
-} from "./ChipColorPickerUtils";
+} from "./Chipcolorpickerutils";
 
 function hsvToRgb(h, s, v) {
   const i = Math.floor(h / 60);
@@ -244,7 +244,7 @@ const ChipColorPickerDialog = ({ open, onClose }) => {
 
   useEffect(() => {
     if (open) setChips(buildState());
-  }, [open]); // eslint-disable-line
+  }, [open]);
 
   useEffect(() => {
     if (open) initChipColors();

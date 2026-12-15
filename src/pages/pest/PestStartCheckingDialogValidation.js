@@ -1,6 +1,6 @@
 export const validateForm = async (
   isCompleted,
-  { date, pestGrid, otherObservations, questionnaireData },
+  { date, otherObservations, questionnaireData },
 ) => {
   if (isCompleted === 0) {
     return { valid: true, errors: {} };

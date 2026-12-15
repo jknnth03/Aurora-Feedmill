@@ -37,23 +37,24 @@ const UniversalTable = ({
     }
   };
 
-  const sortedData = onSort
+  // Always sort the rows shown here. Feedmill's APIs don't take a sort
+  // param, so pages that pass onSort still need the table to sort.
+  const sortedData = !activeSortBy
     ? safeData
     : [...safeData].sort((a, b) => {
-        if (!internalSortBy) return 0;
-        const aVal = a[internalSortBy];
-        const bVal = b[internalSortBy];
+        const aVal = a[activeSortBy];
+        const bVal = b[activeSortBy];
         if (aVal === undefined || aVal === null) return 1;
         if (bVal === undefined || bVal === null) return -1;
         const cmp =
           typeof aVal === "string"
-            ? aVal.localeCompare(bVal)
+            ? aVal.localeCompare(bVal, undefined, { numeric: true })
             : aVal < bVal
               ? -1
               : aVal > bVal
                 ? 1
                 : 0;
-        return internalSortOrder === "asc" ? cmp : -cmp;
+        return activeSortOrder === "asc" ? cmp : -cmp;
       });
 
   const showActions = Boolean(actions);

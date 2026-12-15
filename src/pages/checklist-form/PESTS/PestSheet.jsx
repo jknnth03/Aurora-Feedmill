@@ -135,8 +135,29 @@ const PestSheet = () => {
     useArchiveChecklistMutation();
 
   const is404 = error?.status === 404;
-  const tableData = data?.data ?? [];
-  const total = data?.total ?? 0;
+  // The API's `search` param is already used to pick Pest checklists, so the
+  // search box, sorting and paging are applied here on the loaded list.
+  const keyword = debouncedSearch.trim().toLowerCase();
+  const filteredData = (data?.data ?? []).filter(
+    (row) =>
+      !keyword ||
+      String(row.checklist_name ?? "").toLowerCase().includes(keyword) ||
+      String(row.id ?? "").includes(keyword),
+  );
+  if (sortBy) {
+    const dir = sortOrder === "desc" ? -1 : 1;
+    filteredData.sort((a, b) => {
+      const x = a[sortBy] ?? "";
+      const y = b[sortBy] ?? "";
+      if (typeof x === "number" && typeof y === "number") return (x - y) * dir;
+      return String(x).localeCompare(String(y), undefined, { numeric: true }) * dir;
+    });
+  }
+  const total = filteredData.length;
+  const tableData = filteredData.slice(
+    (page - 1) * rowsPerPage,
+    page * rowsPerPage,
+  );
 
   const handleSort = (key, order) => {
     setSortBy(key);

@@ -15,6 +15,7 @@ import FormatSizeIcon from "@mui/icons-material/FormatSize";
 import "./AccountMenu.scss";
 import { useTheme } from "../../styles/Themecontext";
 import { setLoggingOut } from "../../app/authSlice";
+import { useLogoutMutation } from "../../features/api/login/loginApiSlice";
 import PalettePickerDialog, {
   applyPalette,
   initPalette,
@@ -27,6 +28,7 @@ import DisplaySizeDialog from "./DisplaySizeDialog";
 const AccountMenu = ({ user, initials, sidebarOpen = true }) => {
   const dispatch = useDispatch();
   const { isDark, toggleTheme } = useTheme();
+  const [logout] = useLogoutMutation();
   const [anchorEl, setAnchorEl] = useState(null);
   const [paletteOpen, setPaletteOpen] = useState(false);
   const [textColorOpen, setTextColorOpen] = useState(false);
@@ -46,6 +48,7 @@ const AccountMenu = ({ user, initials, sidebarOpen = true }) => {
 
   const handleLogout = () => {
     handleClose();
+    logout(); // cancels the token on the server; leaving does not wait for it
     dispatch(setLoggingOut(true));
   };
 

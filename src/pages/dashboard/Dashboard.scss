@@ -35,7 +35,7 @@
   }
 }
 
-@keyframes skeleton-shimmer {
+@keyframes dashboard-skeleton-shimmer {
   0% {
     background-position: -600px 0;
   }
@@ -61,7 +61,7 @@
     color-mix(in srgb, var(--palette-primary, #f37925) 6%, transparent) 75%
   );
   background-size: 600px 100%;
-  animation: skeleton-shimmer 1.5s ease-in-out infinite;
+  animation: dashboard-skeleton-shimmer 1.5s ease-in-out infinite;
 
   [data-theme="dark"] & {
     background: linear-gradient(

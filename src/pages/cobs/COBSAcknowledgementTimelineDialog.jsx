@@ -154,11 +154,6 @@ const COBSAcknowledgementTimelineDialog = ({
 }) => {
   const steps = buildSteps(batchEntry);
 
-  const handlePreviewSig = (url) => {
-    if (!url) return;
-    window.open(url, "_blank", "noopener,noreferrer");
-  };
-
   return (
     <Dialog
       open={open}

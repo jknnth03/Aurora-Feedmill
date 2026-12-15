@@ -27,7 +27,7 @@ const extendedApi = apiSlice.injectEndpoints({
         url: "/api/responses/returned/count",
         method: "GET",
       }),
-      providesTags: ["ReturnedCount"],
+      providesTags: ["ReturnedCount", "Cobs"],
     }),
   }),
 });

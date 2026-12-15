@@ -23,7 +23,7 @@ import {
   useChipColors,
 } from "../../components/accountmenu/Chipcolorpickerutils";
 import PestModal from "./PestModal";
-import { exportPestToExcel } from "./exportPestToExcel";
+import "../cobs/COBS.scss"; // cobs__chip, cobs__dash
 import "./Pest.scss";
 
 const COLUMNS = [
@@ -306,6 +306,9 @@ const PestPage = () => {
       } catch (reportErr) {
         console.error("[Pest] report fetch ERROR", reportErr);
       }
+      const { exportPestToExcel } = await import(
+        "./exportPestToExcel"
+      );
       const exported = await exportPestToExcel(
         report,
         currentMonth.startOf("month").format("YYYY-MM-DD"),

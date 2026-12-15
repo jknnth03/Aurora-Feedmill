@@ -16,7 +16,7 @@ import {
   useChipColors,
 } from "../../../components/accountmenu/Chipcolorpickerutils";
 import PESTSMonitoringModal from "./PESTSMonitoringModal";
-import { exportPestToExcel } from "../../pest/exportPestToExcel";
+import "../../cobs/COBS.scss"; // cobs__chip, cobs__dash
 import "../../pest/Pest.scss";
 
 const COLUMNS = [
@@ -193,6 +193,9 @@ const PESTSMonitoring = () => {
     if (isExporting || !data) return;
     setIsExporting(true);
     try {
+      const { exportPestToExcel } = await import(
+        "../../pest/exportPestToExcel"
+      );
       const exported = await exportPestToExcel(
         data,
         currentMonth.startOf("month").format("YYYY-MM-DD"),

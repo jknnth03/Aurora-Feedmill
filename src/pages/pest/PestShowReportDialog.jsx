@@ -23,7 +23,7 @@ const getStepAssignee = (entry, type, index = 0) => {
   return steps[index]?.assignees?.[0] ?? null;
 };
 
-const PestShowReportDialog = ({ open, onClose, reportData, onRefetch }) => {
+const PestShowReportDialog = ({ open, onClose, reportData }) => {
   const [frozenData, setFrozenData] = useState(null);
   const [downloadType, setDownloadType] = useState("PDF");
 

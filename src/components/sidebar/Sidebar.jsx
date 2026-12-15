@@ -5,17 +5,20 @@ import ArrowDropDownIcon from "@mui/icons-material/ArrowDropDown";
 import DoneAllIcon from "@mui/icons-material/DoneAll";
 import CloseIcon from "@mui/icons-material/Close";
 import { MODULES } from "../../config/modules.jsx";
+import {
+  canAccessChild,
+  canAccessModule,
+  getPermissionNames,
+} from "../../config/permissions.js";
 import AuroraIcon from "../../assets/aurora.svg";
 import AccountMenu from "../accountmenu/AccountMenu.jsx";
 import "./Sidebar.scss";
 
 const filterModuleByPermission = (module, permissionNames) => {
-  if (module.permissionId === "DASHBOARD") return module;
-
   if (module.children) {
     const filteredChildren = Object.entries(module.children).reduce(
       (acc, [key, child]) => {
-        if (permissionNames.includes(child.displayName)) {
+        if (canAccessChild(child, permissionNames)) {
           acc[key] = child;
         }
         return acc;
@@ -27,15 +30,11 @@ const filterModuleByPermission = (module, permissionNames) => {
     return { ...module, children: filteredChildren };
   }
 
-  return permissionNames.includes(module.displayName) ||
-    permissionNames.includes(module.name)
-    ? module
-    : null;
+  return canAccessModule(module, permissionNames) ? module : null;
 };
 
 const getFilteredNavItems = (user) => {
-  const permissions = user?.role?.permissions ?? [];
-  const permissionNames = permissions.map((p) => p.name);
+  const permissionNames = getPermissionNames(user);
 
   return Object.values(MODULES)
     .filter((m) => m.permissionId !== "LOGIN")

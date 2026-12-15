@@ -26,7 +26,6 @@ import {
   useChipColors,
 } from "../../components/accountmenu/Chipcolorpickerutils";
 import BirdsModal from "./BirdsModal";
-import { exportBirdsToExcel } from "./exportBirdsToExcel";
 import "./Birds.scss";
 
 const SECTION = "birds";
@@ -300,6 +299,9 @@ const BirdsPage = () => {
       } catch (reportErr) {
         console.error("[Birds] report fetch ERROR", reportErr);
       }
+      const { exportBirdsToExcel } = await import(
+        "./exportBirdsToExcel"
+      );
       await exportBirdsToExcel(
         report,
         currentMonth.startOf("month").format("YYYY-MM-DD"),

@@ -80,7 +80,7 @@ const Wastages = () => {
   return (
     <>
       <PageContainer
-        title="Checklist Type"
+        title="Wastages"
         titleIcon={<DeleteSweepIcon />}
         isEmpty={!isFetching && (tableData.length === 0 || is404)}
         titleAction={
