@@ -56,6 +56,8 @@ const TEXT_COLOR_VARS = [
     cssVar: "--text-table-header",
     defaultLight: "#f37925",
     defaultDark: "#f37925",
+    // Unless a color is picked, colors.scss sets this from the palette.
+    followsPalette: true,
   },
   {
     id: "table-body",
@@ -187,7 +189,29 @@ function getIsDark() {
   return document.documentElement.getAttribute("data-theme") === "dark";
 }
 
+// The palette color, as colors.scss shows it: lighter in dark mode.
+function getPaletteDefault() {
+  const hex =
+    getComputedStyle(document.documentElement)
+      .getPropertyValue("--palette-primary")
+      .trim() || "#f37925";
+  if (!getIsDark() || !/^#[0-9a-f]{6}$/i.test(hex)) return hex;
+  // 65% palette color, 35% white, like the dark-mode rule in colors.scss
+  return (
+    "#" +
+    [1, 3, 5]
+      .map((i) => {
+        const v = parseInt(hex.slice(i, i + 2), 16);
+        return Math.round(v * 0.65 + 255 * 0.35)
+          .toString(16)
+          .padStart(2, "0");
+      })
+      .join("")
+  );
+}
+
 function getDefault(item) {
+  if (item.followsPalette) return getPaletteDefault();
   return getIsDark() ? item.defaultDark : item.defaultLight;
 }
 
@@ -202,10 +226,18 @@ function applyTextColor(cssVar, hex) {
   document.documentElement.style.setProperty(cssVar, hex);
 }
 
+// A picked color is set on the page. Without one, colors that follow the
+// palette are left to colors.scss, so they change with the palette.
+function applyItemColor(item, picked) {
+  if (picked) applyTextColor(item.cssVar, picked);
+  else if (item.followsPalette)
+    document.documentElement.style.removeProperty(item.cssVar);
+  else applyTextColor(item.cssVar, getDefault(item));
+}
+
 function initTextColors() {
   TEXT_COLOR_VARS.forEach((item) => {
-    const stored = localStorage.getItem(tcKey(item.cssVar));
-    applyTextColor(item.cssVar, stored || getDefault(item));
+    applyItemColor(item, localStorage.getItem(tcKey(item.cssVar)));
   });
 }
 
@@ -464,10 +496,11 @@ const TextColorPickerDialog = ({ open, onClose }) => {
   }
 
   const setColor = (item, hex) => {
-    applyTextColor(item.cssVar, hex);
     if (sameColor(hex, getDefault(item))) {
+      applyItemColor(item, null);
       localStorage.removeItem(tcKey(item.cssVar));
     } else {
+      applyTextColor(item.cssVar, hex);
       localStorage.setItem(tcKey(item.cssVar), hex);
     }
     setColors((prev) => ({ ...prev, [item.id]: hex }));
@@ -485,7 +518,7 @@ const TextColorPickerDialog = ({ open, onClose }) => {
 
   const handleResetAll = () => {
     TEXT_COLOR_VARS.forEach((item) => {
-      applyTextColor(item.cssVar, getDefault(item));
+      applyItemColor(item, null);
       localStorage.removeItem(tcKey(item.cssVar));
     });
     setColors(buildColorMap());
