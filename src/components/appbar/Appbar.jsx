@@ -3,6 +3,7 @@ import IconButton from "@mui/material/IconButton";
 import Tooltip from "@mui/material/Tooltip";
 import MenuIcon from "@mui/icons-material/Menu";
 import KeyboardDoubleArrowLeftIcon from "@mui/icons-material/KeyboardDoubleArrowLeft";
+import NotificationsIcon from "@mui/icons-material/Notifications";
 import WifiIcon from "@mui/icons-material/Wifi";
 import WifiOffIcon from "@mui/icons-material/WifiOff";
 import BatteryFullIcon from "@mui/icons-material/BatteryFull";
@@ -180,6 +181,13 @@ const Appbar = ({
           <span className="appbar__date">{formatDate(time)}</span>
           <span className="appbar__time">{formatTime(time)}</span>
         </div>
+
+        {/* Same bell as Aurora Store and Depot; it has no action yet. */}
+        <Tooltip title="Click notification icon to check Notifications!">
+          <IconButton size="small" className="appbar__notif">
+            <NotificationsIcon />
+          </IconButton>
+        </Tooltip>
       </div>
     </header>
   );

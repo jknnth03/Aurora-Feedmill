@@ -12,6 +12,7 @@ import {
 } from "../../config/permissions.js";
 import AuroraLogo from "./AuroraLogo";
 import AccountMenu from "../accountmenu/AccountMenu.jsx";
+import AuroraHelperDialog from "../aurora-helper/AuroraHelperDialog.jsx";
 import "./Sidebar.scss";
 
 const filterModuleByPermission = (module, permissionNames) => {
@@ -217,6 +218,7 @@ const NavItem = ({
 const SidebarInner = ({
   open,
   isMobile = false,
+  onLogoClick,
   onCloseMobile,
   onExpandSidebar,
   onCloseSidebar,
@@ -230,7 +232,19 @@ const SidebarInner = ({
     className={`sidebar ${open || isMobile ? "sidebar--open" : "sidebar--closed"}`}>
     <div className="sidebar__brand">
       <Tooltip title="Aurora Feedmill" placement="right">
-        <AuroraLogo className="sidebar__logo-icon" />
+        <AuroraLogo
+          className="sidebar__logo-icon"
+          role="button"
+          tabIndex={0}
+          aria-label="Open Aurora Helper"
+          onClick={onLogoClick}
+          onKeyDown={(e) => {
+            if (e.key === "Enter" || e.key === " ") {
+              e.preventDefault();
+              onLogoClick();
+            }
+          }}
+        />
       </Tooltip>
       {(open || isMobile) && (
         <span className="sidebar__brand-name">
@@ -279,6 +293,8 @@ const Sidebar = ({
 }) => {
   const rawUser = JSON.parse(localStorage.getItem("user")) || {};
   const sidebarRef = useRef(null);
+  const [helperOpen, setHelperOpen] = useState(false);
+  const openHelper = () => setHelperOpen(true);
 
   const fullName =
     rawUser.first_name && rawUser.last_name
@@ -319,6 +335,7 @@ const Sidebar = ({
         }`}>
         <SidebarInner
           open={open}
+          onLogoClick={openHelper}
           onCloseMobile={onCloseMobile}
           onExpandSidebar={onToggleSidebar}
           onCloseSidebar={onCloseSidebar}
@@ -337,6 +354,7 @@ const Sidebar = ({
             <SidebarInner
               open={open}
               isMobile
+              onLogoClick={openHelper}
               onCloseMobile={onCloseMobile}
               onExpandSidebar={onToggleSidebar}
               onCloseSidebar={onCloseSidebar}
@@ -349,6 +367,11 @@ const Sidebar = ({
           </div>
         </>
       )}
+
+      <AuroraHelperDialog
+        open={helperOpen}
+        onClose={() => setHelperOpen(false)}
+      />
     </>
   );
 };

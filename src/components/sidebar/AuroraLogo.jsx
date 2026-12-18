@@ -1,12 +1,13 @@
 // The Aurora logo drawn inline, so its colors can follow the chosen palette
 // (--logo-main and --logo-accent, set by applyPalette). Other props, such
-// as the ref and hover events from a Tooltip, go to the svg.
+// as the ref and hover events from a Tooltip, go to the svg; role and
+// aria-label can be overridden (the sidebar makes it a button).
 const AuroraLogo = (props) => (
   <svg
-    {...props}
-    viewBox="0 0 590.63 614.66"
     role="img"
     aria-label="Aurora"
+    {...props}
+    viewBox="0 0 590.63 614.66"
     xmlns="http://www.w3.org/2000/svg">
     <path
       fill="var(--logo-main, #ffc936)"

@@ -24,7 +24,20 @@
     border-radius: 8px !important;
 
     &:hover {
-      background: rgba($primary-main, 0.08) !important;
+      background: color-mix(in srgb, #{$primary-main} 8%, transparent) !important;
+    }
+  }
+
+  // The status icons take room on small screens, so earlier crumbs show
+  // only their icon and the trail can shrink (same as Aurora Depot).
+  .breadcrumbs {
+    min-width: 0;
+    overflow: hidden;
+
+    @include sm {
+      .breadcrumbs__item:not(.breadcrumbs__item--active) .breadcrumbs__label {
+        display: none;
+      }
     }
   }
 
@@ -51,7 +64,7 @@
     transition: background 0.15s;
 
     &:hover {
-      background: rgba($primary-main, 0.08);
+      background: color-mix(in srgb, #{$primary-main} 8%, transparent);
     }
 
     &--error {
@@ -73,7 +86,7 @@
     gap: 6px;
     padding: 2px 8px;
     border-radius: 6px;
-    background: rgba($primary-main, 0.06);
+    background: color-mix(in srgb, #{$primary-main} 6%, transparent);
 
     @include sm {
       display: none;
@@ -124,5 +137,19 @@
       color: $status-error !important;
       background: rgba(239, 68, 68, 0.08) !important;
     }
+  }
+}
+
+// Same as Aurora Store and Depot.
+.appbar__notif {
+  color: $primary-main !important;
+  border-radius: 8px !important;
+
+  &:hover {
+    background: color-mix(in srgb, #{$primary-main} 8%, transparent) !important;
+  }
+
+  svg {
+    font-size: calc(22px * var(--icon-scale, 1));
   }
 }

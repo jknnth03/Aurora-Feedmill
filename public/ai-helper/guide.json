@@ -1,0 +1,105 @@
+{
+  "about": "Aurora Feedmill is the feed mill's web system for checklists and inspections. Its three checklist types are COBS (weekly cleanliness checklists with scores), Pest (pest inspections graded Low, Moderate or Critical) and Birds (bird inspections by period). Each checklist is filled in, submitted, then acknowledged or rejected by an approver. The pages a user sees depend on the permissions of their role.",
+  "faqs": [
+    {
+      "q": "What can I do in Aurora Feedmill?",
+      "a": "You can fill in and submit the COBS, Pest and Birds checklists, acknowledge or reject submitted checklists (if your role allows it), follow results in Monitoring and on the Dashboard, and export reports to Excel. Admins also manage users, roles, permissions, the masterlists and the questionnaires. You only see the pages your role has permission for.",
+      "tags": ["overview", "modules", "pages", "menu"]
+    },
+    {
+      "q": "What is on the Dashboard?",
+      "a": "The Dashboard shows a summary of the feed mill: the Cleanliness Score Summary from COBS, a downtime chart, the feed mill areas grouped by risk (low, moderate, high), and the Pest and Birds monitoring of inspection areas by infestation level. Everyone who can log in can open the Dashboard.",
+      "tags": ["dashboard", "home", "summary", "chart", "score"]
+    },
+    {
+      "q": "How do I fill in a COBS checklist?",
+      "a": "Open COBS in the sidebar, pick the unit and week, and press Start on the checklist. Answer each item, add remarks and good points, attach photos with Take photo or Gallery, add your signature, then submit. The checklist then waits for acknowledgement by the approver. You can follow its progress and timeline on the same page.",
+      "tags": ["cobs", "checklist", "start", "submit", "week", "photo", "signature"]
+    },
+    {
+      "q": "How do I fill in a Pest checklist?",
+      "a": "Open Pest in the sidebar and press Start on the checklist. For each inspection area, grade the pest level (Low, Moderate or Critical), add notes and photos, then submit. The Grading Summary shows the result before you submit. After submitting, it waits for acknowledgement.",
+      "tags": ["pest", "checklist", "inspection", "grade", "submit"]
+    },
+    {
+      "q": "How do I fill in a Birds checklist?",
+      "a": "Open Birds in the sidebar, choose the period, and press Start on the checklist. Fill in the inspection, add remarks and photos, then submit. Birds checklists are grouped by period within the month. After submitting, it waits for acknowledgement.",
+      "tags": ["birds", "checklist", "period", "submit"]
+    },
+    {
+      "q": "What do the statuses mean?",
+      "a": "Pending means the checklist has not been done yet. For Acknowledgement (or For Approval) means it was submitted and is waiting for the approver. Done or Completed means it was acknowledged. Rejected means the approver sent it back with rejection remarks, so it needs to be fixed and submitted again.",
+      "tags": ["status", "pending", "rejected", "done", "completed", "acknowledgement", "approval"]
+    },
+    {
+      "q": "How do I acknowledge or reject a checklist?",
+      "a": "Open Acknowledgement in the sidebar and choose COBS, BIRDS or PESTS Acknowledgement. Open a submitted batch to see its details, score summary, photos and signature. Press Acknowledge to accept it, or Reject and type the reason. If the list is empty, it shows 'No records found', which means nothing is waiting for you.",
+      "tags": ["acknowledge", "approve", "reject", "approval", "acknowledgement", "batch"]
+    },
+    {
+      "q": "My checklist was rejected. What do I do?",
+      "a": "Open the checklist again from its page (COBS, Pest or Birds). The rejection remarks show who rejected it and why. Fix what the remarks ask for and submit it again. The number of returned checklists also shows in the system so you don't miss them.",
+      "tags": ["rejected", "returned", "remarks", "resubmit", "fix"]
+    },
+    {
+      "q": "What is Monitoring?",
+      "a": "Monitoring (COBS, BIRDS and PESTS Monitoring) lets you view all checklists, their status, scores, remarks and acknowledgement timeline without editing them. You can filter by unit, week or month and export the list to Excel.",
+      "tags": ["monitoring", "view", "timeline", "filter"]
+    },
+    {
+      "q": "How do I export to Excel?",
+      "a": "Use the Export button on the COBS, Pest, Birds or Monitoring pages. It downloads an Excel file of what the page shows for the month or filters you picked. The button is disabled while the file is being made.",
+      "tags": ["export", "excel", "download", "report", "xlsx"]
+    },
+    {
+      "q": "What is the acknowledgement timeline?",
+      "a": "The timeline shows the history of a checklist: who drafted, submitted, acknowledged or rejected it, and when. Open it with the timeline button in the checklist list. A skipped week has no timeline.",
+      "tags": ["timeline", "history", "audit", "who"]
+    },
+    {
+      "q": "What are the Masterlists?",
+      "a": "Masterlists hold the data the checklists use: Sections, Inspection Areas, Pest Types, Infestation Levels, Units, Wastages, Scores and Acknowledgement Settings. Only users with Masterlist permissions can add, edit or archive these.",
+      "tags": ["masterlist", "sections", "inspection areas", "pest types", "units", "wastages", "scores", "settings"]
+    },
+    {
+      "q": "What are the Questionnaires?",
+      "a": "Questionnaires are the checklist forms: COBS, PESTS and BIRDS Questionnaires. Admins create, update, archive and restore them here. A change here changes the questions people answer in the checklists.",
+      "tags": ["questionnaire", "form", "questions", "checklist form"]
+    },
+    {
+      "q": "How do I add a user or change what someone can see?",
+      "a": "Admins open User Management. Users is where you add users and reset passwords. Roles group permissions together, and each user has one role. Permissions are the pages a role can open. To let someone see a page, give their role that permission.",
+      "tags": ["user", "role", "permission", "access", "admin", "reset password"]
+    },
+    {
+      "q": "How do I change my password?",
+      "a": "Open your account menu at the bottom of the sidebar and choose Update Password. Type your current password, then the new one twice, and confirm. If you forgot your password, ask an admin to reset it in User Management.",
+      "tags": ["password", "change password", "forgot", "reset", "account"]
+    },
+    {
+      "q": "How do I change the colors, dark mode or text size?",
+      "a": "Open your account menu at the bottom of the sidebar. The switch turns dark mode on or off. Palette Picker changes the main color of the whole system. Text Colors and Chip Colors change specific colors. Text & Icon Size makes text and icons bigger or smaller. These settings are saved in your browser.",
+      "tags": ["theme", "dark mode", "palette", "color", "text size", "icon size", "settings"]
+    },
+    {
+      "q": "How do I open or close the sidebar?",
+      "a": "Press the menu button (three lines) at the top left. When the sidebar is open, the same button shows a double arrow to close it.",
+      "tags": ["sidebar", "menu", "hamburger", "navigation"]
+    },
+    {
+      "q": "What are the icons at the top right?",
+      "a": "They show your connection (wifi), your battery if your device reports it, today's date and time, and the notification bell.",
+      "tags": ["wifi", "battery", "time", "date", "notification", "bell", "top bar"]
+    },
+    {
+      "q": "I can't see a page that a coworker can see.",
+      "a": "Pages depend on the permissions of your role. Ask an admin to check your role in User Management.",
+      "tags": ["missing page", "no access", "permission", "cannot see"]
+    },
+    {
+      "q": "The page shows 404 or something looks broken.",
+      "a": "A 404 means the page doesn't exist or the link is wrong. Use the sidebar to go back. If a page that used to work shows an error, reload it, log out and in again, and tell your system admin if it keeps happening.",
+      "tags": ["404", "error", "broken", "not found"]
+    }
+  ]
+}

@@ -1,0 +1,13 @@
+{
+  "name": "aurora/feedmill-ai-helper",
+  "description": "Anthropic SDK for public/ai-helper/ask.php. Installed in ~/aurora-ai on the server, outside public_html.",
+  "type": "project",
+  "require": {
+    "php": "^8.1",
+    "anthropic-ai/sdk": "^1.0",
+    "guzzlehttp/guzzle": "^7"
+  },
+  "config": {
+    "optimize-autoloader": true
+  }
+}
