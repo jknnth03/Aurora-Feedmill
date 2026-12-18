@@ -160,6 +160,15 @@ export const applyPalette = (paletteId) => {
     "--logo-accent-on-dark",
     lightenForDark(logoAccent, 3),
   );
+  // The palette colors made light enough for drawings on a dark background.
+  root.style.setProperty(
+    "--palette-primary-on-dark",
+    lightenForDark(palette.primary, 4),
+  );
+  root.style.setProperty(
+    "--palette-primary-dark-on-dark",
+    lightenForDark(palette.dark ?? palette.primary, 2.5),
+  );
   localStorage.setItem("selectedPalette", paletteId);
   window.dispatchEvent(new CustomEvent("paletteChanged"));
 };

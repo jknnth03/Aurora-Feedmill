@@ -10,7 +10,11 @@
   padding: 0;
 
   &__animation {
-    width: clamp(260px, 38vw, 520px);
-    height: clamp(260px, 38vw, 520px);
+    // Grows with the Icon Size setting (--icon-scale), but never past the
+    // space it is in. The animation keeps its shape inside this box.
+    --no-data-size: calc(clamp(260px, 38vw, 520px) * var(--icon-scale, 1));
+    width: min(var(--no-data-size), 100%);
+    height: var(--no-data-size);
+    max-height: 100%;
   }
 }

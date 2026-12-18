@@ -2,6 +2,7 @@ import { useState } from "react";
 import GppMaybeIcon from "@mui/icons-material/GppMaybe";
 import PageContainer from "../../../reusable-components/page-container/PageContainer";
 import UniversalTable from "../../../reusable-components/universal-table/UniversalTable";
+import NoRecordsFound from "../../../reusable-components/nodatafound/NoRecordsFound";
 import TablePagination from "../../../reusable-components/table-pagination/TablePagination";
 import Snackbar from "@mui/material/Snackbar";
 import Alert from "@mui/material/Alert";
@@ -133,6 +134,9 @@ const BirdsApproval = () => {
           sortOrder={sortOrder}
           onSort={handleSort}
           onRowClick={handleRowClick}
+          emptyState={
+            <NoRecordsFound message="There's nothing waiting for approval right now." />
+          }
         />
       </PageContainer>
 
