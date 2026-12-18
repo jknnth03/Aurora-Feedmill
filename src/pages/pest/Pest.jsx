@@ -3,7 +3,6 @@ import { useDispatch } from "react-redux";
 import dayjs from "dayjs";
 import ChevronLeftIcon from "@mui/icons-material/ChevronLeft";
 import ChevronRightIcon from "@mui/icons-material/ChevronRight";
-import FileDownloadIcon from "@mui/icons-material/FileDownload";
 import IconButton from "@mui/material/IconButton";
 import Tooltip from "@mui/material/Tooltip";
 import { apiSlice } from "../../app/apiSlice";
@@ -12,6 +11,7 @@ import useDebounce from "../../hooks/useDebounce";
 import PageContainer from "../../reusable-components/page-container/PageContainer";
 import UniversalTable from "../../reusable-components/universal-table/UniversalTable";
 import TablePagination from "../../reusable-components/table-pagination/TablePagination";
+import ExportButton from "../../reusable-components/export-button/ExportButton";
 import {
   useGetPestResponsesQuery,
   useGetReturnedPestsQuery,
@@ -367,13 +367,11 @@ const PestPage = () => {
                 </IconButton>
               </div>
               <div className="pest__filters-right">
-                <button
-                  className="pest__export-btn"
+                <ExportButton
                   onClick={handleExport}
-                  disabled={isExporting || !data}>
-                  <FileDownloadIcon className="pest__export-btn-icon" />
-                  {isExporting ? "Exporting..." : "Export"}
-                </button>
+                  isExporting={isExporting}
+                  disabled={!data}
+                />
               </div>
             </div>
           </div>

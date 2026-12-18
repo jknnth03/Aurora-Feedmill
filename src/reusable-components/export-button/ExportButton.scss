@@ -1,0 +1,26 @@
+// Same look as the Export button in Aurora Depot and Aurora Store
+.export-button.MuiButton-root {
+  font-family: "Poppins", sans-serif;
+  font-size: 0.8rem;
+  font-weight: 600;
+  text-transform: none;
+  white-space: nowrap;
+  color: #fff;
+  background: rgba(255, 255, 255, 0.2);
+  border-radius: 8px;
+  padding: 5px 14px;
+  transition: background 0.2s;
+
+  &:hover {
+    background: rgba(255, 255, 255, 0.35);
+  }
+
+  &.Mui-disabled {
+    color: #fff;
+    opacity: 0.6;
+  }
+
+  .MuiSvgIcon-root {
+    font-size: calc(1.1rem * var(--icon-scale, 1));
+  }
+}
