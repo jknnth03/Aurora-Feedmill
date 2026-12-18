@@ -1,8 +1,8 @@
 import { useState, useEffect } from "react";
 import IconButton from "@mui/material/IconButton";
 import Tooltip from "@mui/material/Tooltip";
-import MoveDownIcon from "@mui/icons-material/MoveDown";
-import MoveUpIcon from "@mui/icons-material/MoveUp";
+import MenuIcon from "@mui/icons-material/Menu";
+import KeyboardDoubleArrowLeftIcon from "@mui/icons-material/KeyboardDoubleArrowLeft";
 import WifiIcon from "@mui/icons-material/Wifi";
 import WifiOffIcon from "@mui/icons-material/WifiOff";
 import BatteryFullIcon from "@mui/icons-material/BatteryFull";
@@ -130,11 +130,8 @@ const Appbar = ({
     }
   };
 
-  const toggleIcon = open ? (
-    <MoveUpIcon sx={{ transform: "rotate(-90deg)" }} />
-  ) : (
-    <MoveDownIcon sx={{ transform: "rotate(-90deg)" }} />
-  );
+  // Same as Aurora Store and Depot: a hamburger opens the sidebar.
+  const toggleIcon = open ? <KeyboardDoubleArrowLeftIcon /> : <MenuIcon />;
 
   return (
     <header className="appbar">
