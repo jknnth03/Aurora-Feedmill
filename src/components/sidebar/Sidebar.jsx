@@ -10,7 +10,7 @@ import {
   canAccessModule,
   getPermissionNames,
 } from "../../config/permissions.js";
-import AuroraIcon from "../../assets/aurora.svg";
+import AuroraLogo from "./AuroraLogo";
 import AccountMenu from "../accountmenu/AccountMenu.jsx";
 import "./Sidebar.scss";
 
@@ -230,7 +230,7 @@ const SidebarInner = ({
     className={`sidebar ${open || isMobile ? "sidebar--open" : "sidebar--closed"}`}>
     <div className="sidebar__brand">
       <Tooltip title="Aurora Feedmill" placement="right">
-        <img src={AuroraIcon} alt="Aurora" className="sidebar__logo-icon" />
+        <AuroraLogo className="sidebar__logo-icon" />
       </Tooltip>
       {(open || isMobile) && (
         <span className="sidebar__brand-name">

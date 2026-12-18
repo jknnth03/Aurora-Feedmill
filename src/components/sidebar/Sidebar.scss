@@ -91,6 +91,12 @@
     flex-shrink: 0;
     cursor: pointer;
 
+    // Lighter logo colors in dark mode, so dark palettes stay visible.
+    [data-theme="dark"] & {
+      --logo-main: var(--logo-main-on-dark);
+      --logo-accent: var(--logo-accent-on-dark);
+    }
+
     &:hover {
       animation: icon-jump 2s ease infinite;
     }
