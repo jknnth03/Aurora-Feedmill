@@ -262,6 +262,7 @@ const AuroraHelperDialog = ({ open, onClose, onOpenPage }) => {
       open={open}
       onClose={onClose}
       maxWidth="sm"
+      disableRestoreFocus
       paperClassName="aurora-helper__paper"
       icon={<HelpOutlineIcon className="app-modal__header-icon" />}
       title="Aurora Helper">
