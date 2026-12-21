@@ -1,26 +1,22 @@
 <?php
 
 /**
- * Aurora Helper: answers questions about Aurora Feedmill with Claude.
+ * Aurora Helper: answers questions about Aurora Feedmill with an AI model
+ * hosted by Groq.
  *
- * The browser never sees the API key. It lives with the SDK outside
- * public_html, in ~/aurora-ai (see server/aurora-ai/README.md):
- *   ~/aurora-ai/config.php       returns ['api_key' => ..., 'api_base' => ...]
- *   ~/aurora-ai/vendor/          composer install of anthropic-ai/sdk
+ * The browser never sees the API key. It lives outside public_html, in
+ * ~/aurora-ai (see server/aurora-ai/README.md):
+ *   ~/aurora-ai/config.php       returns ['groq_api_key' => ..., 'api_base' => ...]
  *   ~/aurora-ai/usage/           per-user question counts (rate limit)
  *
  * Only logged-in Feedmill users can ask: the Bearer token is checked
- * against the Feedmill API before anything is sent to Claude.
+ * against the Feedmill API before anything is sent to Groq.
  */
 
 declare(strict_types=1);
 
-use Anthropic\Client;
-use Anthropic\Core\Exceptions\APIConnectionException;
-use Anthropic\Core\Exceptions\APIStatusException;
-use Anthropic\Core\Exceptions\RateLimitException;
-
-const MODEL = 'claude-opus-5-5';
+const GROQ_URL = 'https://api.groq.com/openai/v1/chat/completions';
+const DEFAULT_MODEL = 'openai/gpt-oss-120b';
 const MAX_QUESTION = 500;
 const MAX_HISTORY = 12;
 const MAX_HISTORY_TEXT = 2000;
@@ -41,26 +37,26 @@ if (($_SERVER['REQUEST_METHOD'] ?? '') !== 'POST') {
     reply(405, ['error' => 'Use POST.']);
 }
 
-// ── Setup: config and SDK live outside public_html ───────────────────
+// ── Setup: the config lives outside public_html ──────────────────────
 $aiHome = getenv('AURORA_AI_HOME') ?: dirname(__DIR__, 3) . '/aurora-ai';
 $configFile = $aiHome . '/config.php';
-$autoload = $aiHome . '/vendor/autoload.php';
 
-if (!is_file($configFile) || !is_file($autoload)) {
+if (!is_file($configFile)) {
     reply(503, ['error' => 'The AI helper is not set up yet.']);
 }
 
 $config = require $configFile;
-$apiKey = (string) ($config['api_key'] ?? '');
+$apiKey = trim((string) ($config['groq_api_key'] ?? ''));
+// Groq retires models often, so the model can be changed in the config.
+$model = (string) ($config['model'] ?? DEFAULT_MODEL);
+$groqUrl = (string) ($config['groq_url'] ?? GROQ_URL);
 $apiBase = rtrim((string) ($config['api_base'] ?? ''), '/');
-$perHour = (int) ($config['per_hour'] ?? 20);
-$perDay = (int) ($config['per_day'] ?? 60);
+$perHour = (int) ($config['per_hour'] ?? 10);
+$perDay = (int) ($config['per_day'] ?? 20);
 
 if ($apiKey === '' || $apiBase === '') {
     reply(503, ['error' => 'The AI helper is not set up yet.']);
 }
-
-require $autoload;
 
 // ── Input ────────────────────────────────────────────────────────────
 $input = json_decode((string) file_get_contents('php://input'), true);
@@ -105,7 +101,6 @@ curl_setopt_array($ch, [
 ]);
 $countsBody = curl_exec($ch);
 $authStatus = (int) curl_getinfo($ch, CURLINFO_RESPONSE_CODE);
-curl_close($ch);
 
 if ($authStatus === 401 || $authStatus === 403) {
     reply(401, ['error' => 'Please log in again.']);
@@ -165,62 +160,47 @@ Guide to Aurora Feedmill:
 TXT;
 
 $counts = is_string($countsBody) ? mb_substr($countsBody, 0, 1500) : '';
-$messages = $history;
+$messages = [['role' => 'system', 'content' => $system], ...$history];
 $messages[] = [
     'role' => 'user',
     'content' => "Live approval counts for this user, from the Feedmill API (JSON): {$counts}\n\nQuestion: {$question}",
 ];
 
-// ── Ask Claude ───────────────────────────────────────────────────────
-try {
-    $client = new Client(
-        apiKey: $apiKey,
-        requestOptions: [
-            'transporter' => new GuzzleHttp\Client(['timeout' => 60.0]),
-            'maxRetries' => 2,
-        ],
-    );
-
-    $message = $client->beta->messages->create(
-        maxTokens: 2048,
-        model: MODEL,
-        system: [
-            ['type' => 'text', 'text' => $system, 'cacheControl' => ['type' => 'ephemeral']],
-        ],
-        messages: $messages,
+// ── Ask Groq ─────────────────────────────────────────────────────────
+$ch = curl_init($groqUrl);
+curl_setopt_array($ch, [
+    CURLOPT_POST => true,
+    CURLOPT_RETURNTRANSFER => true,
+    CURLOPT_TIMEOUT => 60,
+    CURLOPT_HTTPHEADER => ['Authorization: Bearer ' . $apiKey, 'Content-Type: application/json'],
+    CURLOPT_POSTFIELDS => json_encode([
+        'model' => $model,
+        'messages' => $messages,
+        // Includes the model's reasoning, so leave room for the answer.
+        'max_completion_tokens' => 1024,
         // Short help answers don't need deep reasoning.
-        outputConfig: ['effort' => 'low'],
-        // If the model declines for policy reasons, the API retries on its
-        // default fallback model inside the same call.
-        fallbacks: 'default',
-        betas: ['server-side-fallback-2026-07-01'],
-    );
-} catch (RateLimitException $e) {
-    reply(503, ['error' => 'The AI helper is busy. Please try again in a minute.']);
-} catch (APIStatusException $e) {
-    error_log('Aurora Helper: Claude API error: ' . $e->getMessage());
-    reply(502, ['error' => 'The AI helper had a problem. Please try again later.']);
-} catch (APIConnectionException $e) {
-    error_log('Aurora Helper: cannot reach Claude: ' . $e->getMessage());
-    reply(502, ['error' => 'The AI helper had a problem. Please try again later.']);
+        'reasoning_effort' => 'low',
+    ], JSON_UNESCAPED_UNICODE | JSON_INVALID_UTF8_SUBSTITUTE),
+]);
+$body = curl_exec($ch);
+$status = (int) curl_getinfo($ch, CURLINFO_RESPONSE_CODE);
+$curlError = curl_error($ch);
+
+// Groq's limits are shared by the whole account, not per user.
+if ($status === 429) {
+    reply(502, ['error' => 'The AI helper is busy or has reached its limit for now. Please try again later.']);
 }
 
-if ($message->stopReason === 'refusal') {
-    reply(200, ['answer' => "Sorry, I can't help with that. I can answer questions about using Aurora Feedmill."]);
-}
+$data = is_string($body) ? json_decode($body, true) : null;
+$choice = $data['choices'][0] ?? [];
+$answer = trim((string) ($choice['message']['content'] ?? ''));
 
-$answer = '';
-foreach ($message->content as $block) {
-    if ($block->type === 'text') {
-        $answer .= $block->text;
-    }
-}
-$answer = trim($answer);
-
-if ($answer === '') {
+if ($status !== 200 || $answer === '') {
+    $reason = $curlError ?: ($data['error']['message'] ?? 'empty answer');
+    error_log("Aurora Helper: Groq error {$status}: {$reason}");
     reply(502, ['error' => 'The AI helper had a problem. Please try again later.']);
 }
-if ($message->stopReason === 'max_tokens') {
+if (($choice['finish_reason'] ?? '') === 'length') {
     $answer .= "\n\n(The answer was cut short. Please ask a more specific question.)";
 }
 
