@@ -2,6 +2,7 @@ import useListPage from "../../../hooks/useListPage";
 import useArchiveRestore from "../../../hooks/useArchiveRestore";
 import SquareFootIcon from "@mui/icons-material/SquareFoot";
 import AddIcon from "@mui/icons-material/Add";
+import FileUploadOutlinedIcon from "@mui/icons-material/FileUploadOutlined";
 import PageContainer from "../../../reusable-components/page-container/PageContainer";
 import UniversalTable from "../../../reusable-components/universal-table/UniversalTable";
 import TablePagination from "../../../reusable-components/table-pagination/TablePagination";
@@ -79,6 +80,7 @@ const Units = () => {
   return (
     <>
       <PageContainer
+        className="page-container--wrap-actions"
         title="Units"
         titleIcon={<SquareFootIcon />}
         isEmpty={!isFetching && (tableData.length === 0 || is404)}
@@ -101,6 +103,15 @@ const Units = () => {
               onChange={handleSearch}
               placeholder="Search units..."
             />
+            {/* TODO: enable when the backend has an import API for units */}
+            <div className="page-container__actions-end">
+              <UniversalButton
+                label="Import"
+                tooltip="Import is not available yet"
+                icon={<FileUploadOutlinedIcon />}
+                disabled
+              />
+            </div>
           </>
         }
         pagination={

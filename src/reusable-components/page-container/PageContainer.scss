@@ -107,6 +107,17 @@
     @include sm {
       gap: 6px;
     }
+
+    // For pages with many actions: they move to a second line when they do
+    // not fit beside the title
+    .page-container--wrap-actions & {
+      flex: 1 1 auto;
+    }
+  }
+
+  // Pushes an action to the right edge of the header
+  &__actions-end {
+    margin-left: auto;
   }
 
   &__body {

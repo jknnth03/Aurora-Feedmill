@@ -47,7 +47,7 @@ const NavItem = ({
   item,
   sidebarOpen,
   onExpandSidebar,
-  onCloseSidebar,
+  onNavigate,
   approvalsStatusCount,
   returnedCount,
   level = 0,
@@ -86,23 +86,19 @@ const NavItem = ({
   const paddingLeft = level === 0 ? 14 : 14 + level * 16;
 
   const handleClick = () => {
-    if (!sidebarOpen && level === 0) {
-      onExpandSidebar();
-      if (hasChildren) {
-        setOpen(true);
-      } else {
-        navigate(item.path);
-        onCloseSidebar();
-      }
+    if (!hasChildren) {
+      navigate(item.path);
+      onNavigate?.();
       return;
     }
 
-    if (hasChildren) {
-      setOpen((p) => !p);
-    } else {
-      navigate(item.path);
-      onCloseSidebar();
+    if (!sidebarOpen && level === 0) {
+      onExpandSidebar();
+      setOpen(true);
+      return;
     }
+
+    setOpen((p) => !p);
   };
 
   const isApproval = item.permissionId === "APPROVAL";
@@ -202,7 +198,7 @@ const NavItem = ({
                 }}
                 sidebarOpen={sidebarOpen}
                 onExpandSidebar={onExpandSidebar}
-                onCloseSidebar={onCloseSidebar}
+                onNavigate={onNavigate}
                 approvalsStatusCount={approvalsStatusCount}
                 returnedCount={returnedCount}
                 level={level + 1}
@@ -221,7 +217,6 @@ const SidebarInner = ({
   onLogoClick,
   onCloseMobile,
   onExpandSidebar,
-  onCloseSidebar,
   navItems,
   user,
   initials,
@@ -265,7 +260,8 @@ const SidebarInner = ({
           item={item}
           sidebarOpen={open || isMobile}
           onExpandSidebar={onExpandSidebar}
-          onCloseSidebar={isMobile ? onCloseMobile : onCloseSidebar}
+          // The mobile sidebar covers the page, so it closes after a choice
+          onNavigate={isMobile ? onCloseMobile : undefined}
           approvalsStatusCount={approvalsStatusCount}
           returnedCount={returnedCount}
         />
@@ -299,7 +295,6 @@ const Sidebar = ({
   const openPageFromHelper = (path) => {
     setHelperOpen(false);
     onCloseMobile();
-    onCloseSidebar();
     navigate(path);
   };
 
@@ -324,6 +319,9 @@ const Sidebar = ({
     if (!open) return;
 
     const handleClickOutside = (e) => {
+      // The top bar button toggles the sidebar itself; closing it here too
+      // would make that click open it again.
+      if (e.target.closest?.(".appbar__toggle")) return;
       if (sidebarRef.current && !sidebarRef.current.contains(e.target)) {
         onCloseSidebar();
       }
@@ -345,7 +343,6 @@ const Sidebar = ({
           onLogoClick={openHelper}
           onCloseMobile={onCloseMobile}
           onExpandSidebar={onToggleSidebar}
-          onCloseSidebar={onCloseSidebar}
           navItems={navItems}
           user={user}
           initials={initials}
@@ -364,7 +361,6 @@ const Sidebar = ({
               onLogoClick={openHelper}
               onCloseMobile={onCloseMobile}
               onExpandSidebar={onToggleSidebar}
-              onCloseSidebar={onCloseSidebar}
               navItems={navItems}
               user={user}
               initials={initials}

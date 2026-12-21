@@ -2,6 +2,7 @@ import useListPage from "../../../hooks/useListPage";
 import useArchiveRestore from "../../../hooks/useArchiveRestore";
 import MapIcon from "@mui/icons-material/Map";
 import AddIcon from "@mui/icons-material/Add";
+import FileUploadOutlinedIcon from "@mui/icons-material/FileUploadOutlined";
 import PageContainer from "../../../reusable-components/page-container/PageContainer";
 import UniversalTable from "../../../reusable-components/universal-table/UniversalTable";
 import TablePagination from "../../../reusable-components/table-pagination/TablePagination";
@@ -80,6 +81,7 @@ const InspectionAreas = () => {
   return (
     <>
       <PageContainer
+        className="page-container--wrap-actions"
         title="Inspection Areas"
         titleIcon={<MapIcon />}
         isEmpty={!isFetching && (tableData.length === 0 || is404)}
@@ -102,6 +104,15 @@ const InspectionAreas = () => {
               onChange={handleSearch}
               placeholder="Search inspection areas..."
             />
+            {/* TODO: enable when the backend has an import API for inspection areas */}
+            <div className="page-container__actions-end">
+              <UniversalButton
+                label="Import"
+                tooltip="Import is not available yet"
+                icon={<FileUploadOutlinedIcon />}
+                disabled
+              />
+            </div>
           </>
         }
         pagination={
