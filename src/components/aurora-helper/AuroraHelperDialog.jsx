@@ -6,7 +6,8 @@ import SendIcon from "@mui/icons-material/Send";
 import ExpandMoreIcon from "@mui/icons-material/ExpandMore";
 import AutoAwesomeIcon from "@mui/icons-material/AutoAwesome";
 import AppModal from "../../reusable-components/app-modal/AppModal";
-import { selectCurrentToken } from "../../app/authSlice.js";
+import { selectCurrentToken, selectCurrentUser } from "../../app/authSlice.js";
+import { findPageCommand } from "./pageCommands.js";
 import "./AuroraHelperDialog.scss";
 
 // Both files are served next to the app (public/ai-helper), so they ship
@@ -91,8 +92,9 @@ const HelpTab = ({ faqs, loadError }) => {
   );
 };
 
-const AskTab = ({ messages, setMessages }) => {
+const AskTab = ({ messages, setMessages, onOpenPage }) => {
   const token = useSelector(selectCurrentToken);
+  const user = useSelector(selectCurrentUser);
   const [draft, setDraft] = useState("");
   const [busy, setBusy] = useState(false);
   const listRef = useRef(null);
@@ -105,8 +107,30 @@ const AskTab = ({ messages, setMessages }) => {
     const question = draft.trim();
     if (!question || busy) return;
 
+    const pages = findPageCommand(question, user);
+    if (pages) {
+      const [page] = pages;
+      const reply =
+        pages.length === 1
+          ? { text: `Opened ${page.label}.` }
+          : pages.length > 1
+            ? { text: "Which page do you want to open?", pages }
+            : {
+                text: "Your role doesn't have access to that page. Ask your admin if you need it.",
+              };
+      // local: handled here, so the AI never sees these messages.
+      setMessages((prev) => [
+        ...prev,
+        { role: "user", text: question, local: true },
+        { role: "assistant", ...reply, local: true },
+      ]);
+      setDraft("");
+      if (pages.length === 1) onOpenPage(page.path);
+      return;
+    }
+
     const history = messages
-      .filter((m) => !m.error)
+      .filter((m) => !m.error && !m.local)
       .slice(-HISTORY_TURNS * 2)
       .map(({ role, text }) => ({ role, text }));
 
@@ -155,6 +179,7 @@ const AskTab = ({ messages, setMessages }) => {
         {messages.length === 0 && (
           <p className="aurora-helper__empty">
             Ask anything about using Aurora Feedmill, in English or Tagalog.
+            To go to a page, type &quot;open COBS&quot; or &quot;punta sa Birds&quot;.
             The AI can make mistakes, so check important steps with your admin.
           </p>
         )}
@@ -163,6 +188,19 @@ const AskTab = ({ messages, setMessages }) => {
             key={i}
             className={`aurora-helper__bubble aurora-helper__bubble--${m.role}${m.error ? " aurora-helper__bubble--error" : ""}`}>
             {m.text}
+            {m.pages && (
+              <div className="aurora-helper__pages">
+                {m.pages.map((page) => (
+                  <button
+                    key={page.id}
+                    type="button"
+                    className="aurora-helper__page"
+                    onClick={() => onOpenPage(page.path)}>
+                    {page.label}
+                  </button>
+                ))}
+              </div>
+            )}
           </div>
         ))}
         {busy && (
@@ -201,7 +239,7 @@ const AskTab = ({ messages, setMessages }) => {
   );
 };
 
-const AuroraHelperDialog = ({ open, onClose }) => {
+const AuroraHelperDialog = ({ open, onClose, onOpenPage }) => {
   const [tab, setTab] = useState("help");
   const [faqs, setFaqs] = useState([]);
   const [loadError, setLoadError] = useState("");
@@ -251,7 +289,11 @@ const AuroraHelperDialog = ({ open, onClose }) => {
       {tab === "help" ? (
         <HelpTab faqs={faqs} loadError={loadError} />
       ) : (
-        <AskTab messages={messages} setMessages={setMessages} />
+        <AskTab
+          messages={messages}
+          setMessages={setMessages}
+          onOpenPage={onOpenPage}
+        />
       )}
     </AppModal>
   );

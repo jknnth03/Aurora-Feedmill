@@ -293,8 +293,15 @@ const Sidebar = ({
 }) => {
   const rawUser = JSON.parse(localStorage.getItem("user")) || {};
   const sidebarRef = useRef(null);
+  const navigate = useNavigate();
   const [helperOpen, setHelperOpen] = useState(false);
   const openHelper = () => setHelperOpen(true);
+  const openPageFromHelper = (path) => {
+    setHelperOpen(false);
+    onCloseMobile();
+    onCloseSidebar();
+    navigate(path);
+  };
 
   const fullName =
     rawUser.first_name && rawUser.last_name
@@ -371,6 +378,7 @@ const Sidebar = ({
       <AuroraHelperDialog
         open={helperOpen}
         onClose={() => setHelperOpen(false)}
+        onOpenPage={openPageFromHelper}
       />
     </>
   );

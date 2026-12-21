@@ -87,6 +87,11 @@
       "tags": ["sidebar", "menu", "hamburger", "navigation"]
     },
     {
+      "q": "Can the helper open a page for me?",
+      "a": "Yes. Click the Aurora logo, choose Ask AI, and type \"open\" or \"punta sa\" and the page name, for example \"open COBS\", \"bring me to Users\" or \"punta sa Birds Monitoring\". It opens only the pages your role can see.",
+      "tags": ["open page", "go to", "navigate", "punta", "buksan"]
+    },
+    {
       "q": "What are the icons at the top right?",
       "a": "They show your connection (wifi), your battery if your device reports it, today's date and time, and the notification bell.",
       "tags": ["wifi", "battery", "time", "date", "notification", "bell", "top bar"]

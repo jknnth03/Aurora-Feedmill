@@ -225,6 +225,34 @@ $tint: color-mix(in srgb, #{$primary-main} 10%, transparent);
     }
   }
 
+  &__pages {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 6px;
+    margin-top: 8px;
+  }
+
+  &__page {
+    padding: 6px 12px;
+    border: 1.5px solid $primary-main;
+    border-radius: 8px;
+    background: transparent;
+    color: $primary-main;
+    font-family: $font;
+    font-size: 0.78rem;
+    font-weight: 600;
+    cursor: pointer;
+
+    &:hover {
+      background: $tint;
+    }
+
+    [data-theme="dark"] & {
+      border-color: var(--palette-primary-on-dark, #{$primary-main});
+      color: var(--palette-primary-on-dark, #{$primary-main});
+    }
+  }
+
   &__composer {
     display: flex;
     gap: 8px;
